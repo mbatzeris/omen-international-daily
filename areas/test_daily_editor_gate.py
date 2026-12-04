@@ -862,3 +862,16 @@ class InlineAttributionTests(unittest.TestCase):
         self.assertEqual(text['reading'],
                          'Ο Kospi υποχώρησε (Bloomberg Markets, 04/12 00:25), ενώ το Brent πιέστηκε '
                          '(Rigzone, 03/12 23:37).')
+
+
+class DeclarationPunctuationTests(unittest.TestCase):
+    def test_a_declaration_line_keeps_its_full_stop(self):
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Ο χρυσός κινήθηκε ανοδικά {news:none}', us_head='ΗΠΑ',
+                     us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                     comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        payload = {'comm_rows': [['Χρυσός (GCG27)', '1', '1', '+2,48%']]}
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs({'items': [], 'feeds': []}),
+                                            conditions=write_daily.cause_conditions(payload))
+        self.assertIn('ανοδικά. Για τις κινήσεις', text['reading'])

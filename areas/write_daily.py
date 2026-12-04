@@ -1041,6 +1041,8 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 matched = [c['declaration'] for c in (conditions or [])
                            if field in c['fields'] and any(n in fold(line) for n in c['names'])]
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
+                if text_line and not text_line.endswith(('.', ';', '·')):
+                    text_line += '.'
                 if matched:
                     declared.extend(matched)
                 lines.append(text_line)
