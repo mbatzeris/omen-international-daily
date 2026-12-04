@@ -391,3 +391,42 @@ class NewsCauseGateTests(unittest.TestCase):
     def test_empty_packet_never_invents_a_news_sentence(self):
         refs = write_daily.news_refs({'items': [], 'feeds': []})
         self.assertEqual(set(refs), {'{news:none}'})
+
+
+class InlineMarketCodeTests(unittest.TestCase):
+    HEAD = '{market:us-spx} — ήρεμη συνεδρίαση'
+    MOVES = {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'}
+    SHORTS = {'{market:us-spx}': '+0,81%', '{market:us-nasdaq}': '−0,45%', '{market:eu-dax}': '+1,19%',
+              '{market:comm-brent}': '+4,81%'}
+
+    @classmethod
+    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.'):
+        prose = {field: 'Περιγραφή χωρίς μέτρηση.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline=cls.HEAD, reading=reading,
+                     us_paras=['Πρώτη παράγραφος.', 'Δεύτερη παράγραφος.'])
+        return prose
+
+    def render(self, prose):
+        return write_daily.render_editorial(prose, self.MOVES, '', shorts=self.SHORTS)
+
+    def test_inline_index_code_renders_short_change(self):
+        text = self.render(self.prose('Ο Nasdaq {market:us-nasdaq} υποχώρησε με την τεχνολογία.'))
+        self.assertEqual(text['reading'], 'Ο Nasdaq (−0,45%) υποχώρησε με την τεχνολογία.')
+
+    def test_inline_code_must_follow_its_instrument_name(self):
+        with self.assertRaisesRegex(ValueError, 'follow its instrument'):
+            self.render(self.prose('Ο DAX {market:us-spx} ανέβηκε.'))
+
+    def test_inline_direction_must_match_the_sign(self):
+        with self.assertRaisesRegex(ValueError, 'contradicts the frozen sign'):
+            self.render(self.prose('Ο Nasdaq {market:us-nasdaq} ενισχύθηκε με την τεχνολογία.'))
+
+    def test_inline_code_respects_the_section_region(self):
+        prose = self.prose()
+        prose['us_paras'] = ['Οι δείκτες κινήθηκαν μεικτά με τον DAX {market:eu-dax} ανοδικά.', 'Δεύτερη παράγραφος.']
+        with self.assertRaisesRegex(ValueError, 'outside its section'):
+            self.render(prose)
+
+    def test_standalone_code_still_renders_the_full_clause(self):
+        text = self.render(self.prose('{market:us-spx}'))
+        self.assertEqual(text['reading'], 'Ο S&P 500 ενισχύθηκε κατά 0,81%.')
