@@ -32,6 +32,9 @@ INDICES = [('^GSPC', 'S&P 500'), ('^IXIC', 'Nasdaq Composite'), ('^DJI', 'Dow Jo
            ('^VIX', 'VIX'), ('^STOXX50E', 'Euro STOXX 50'), ('^GDAXI', 'DAX'),
            ('^FCHI', 'CAC 40'), ('^FTSE', 'FTSE 100')]
 ASIA = [('^N225', 'Nikkei 225'), ('^HSI', 'Hang Seng'), ('^KS11', 'Kospi')]
+OVERNIGHT_CODES = {'ES': 'fut-es', 'NQ': 'fut-nq', 'YM': 'fut-ym',
+                   '^N225': 'asia-nikkei', '^KS11': 'asia-kospi', '^HSI': 'asia-hsi'}
+OVERNIGHT_MAX_AGE = 180  # minutes; older snapshots get no code (R1)
 COMM = [('BZ', 'Brent'), ('CL', 'WTI'), ('GC', 'Χρυσός'), ('SI', 'Ασήμι')]
 FX = [('EURUSD=X', 'EUR/USD', 4), ('JPY=X', 'USD/JPY', 2)]
 US_SECT = {'XLB': 'Materials', 'XLC': 'Communication Services', 'XLE': 'Energy', 'XLF': 'Financials',
@@ -87,6 +90,10 @@ def ytd_display(symbol, row, bases):
 
 
 def check_ytd_cell(symbol, row, actual, bases, label):
+    if symbol == '^VIX':
+        if actual != '—':
+            raise MarketDataError(f'{label}: VIX year-to-date is not published; expected —')
+        return
     base = bases.get(symbol)
     if base:
         expected = _return(row['close'], base['baseline_close'])
@@ -432,7 +439,7 @@ def build_payload(evidence, inputs):
     i = lambda t: session[t]['close']
     d = lambda t: pct(session[t]['close'], session[t]['prev'])
     bases = approved_ytd(day)
-    ytd = lambda t: ytd_display(t, session[t], bases)
+    ytd = lambda t: '—' if t == '^VIX' else ytd_display(t, session[t], bases)
     tag = lambda t: session[t]['contract']['symbol'].split('.')[0]
     ndq, spx, dji, nvda_pct = d('^IXIC'), d('^GSPC'), d('^DJI'), d('NVDA')
 
@@ -536,6 +543,21 @@ def build_payload(evidence, inputs):
     watch += [close_watch('Nvidia:', i('NVDA'), session['NVDA'].get('low'), ' $'),
               close_watch('S&P 500:', spx_level, session['^GSPC'].get('low'), ' μονάδες')]
 
+    overnight = []
+    quote_names = dict(ASIA) | market.US_FUTURES
+    for ticker, code in OVERNIGHT_CODES.items():
+        obs = snapshots.get(ticker)
+        if not obs or obs.get('status') != 'live' or obs.get('value') is None or obs.get('prev') is None:
+            continue
+        quoted = market.timestamp(obs['quote']['time']).astimezone(market.ATHENS)
+        age = max(0.0, (cutoff - quoted).total_seconds() / 60)
+        if ticker not in quote_names:
+            continue
+        overnight.append({'code': code, 'label': quote_names[ticker],
+                          'value': obs['value'], 'pct': round(pct(obs['value'], obs['prev']), 2),
+                          'time': quoted.strftime('%H:%M'), 'status': obs['status'],
+                          'age_min': round(age, 1)})
+
     econ = inputs.get('econ', [])
     econ_block = extras.get('econ')
     econ_groups = []
@@ -586,6 +608,7 @@ def build_payload(evidence, inputs):
              'rule': 'green' if d('BZ') >= 0 else 'red'},
         ],
         'watch': watch,
+        'overnight': overnight,
         'us_head': 'Οι δείκτες της Wall Street',
         'us_paras': [
             f'Ο S&P 500 έκλεισε στις {n(spx_level)} μονάδες ({p(spx)}), ο Nasdaq στις {n(i("^IXIC"))} ({p(ndq)}) '

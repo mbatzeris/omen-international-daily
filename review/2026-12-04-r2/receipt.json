@@ -1,0 +1,27 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-04",
+  "session": "2026-12-03",
+  "editor_requested": [
+    "gpt-6.2-sol",
+    "openai-codex",
+    "high"
+  ],
+  "pdf_gate": "passed",
+  "news_none_for": [
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u03b5\u03c0\u03b9\u03ba\u03bf\u03b9\u03bd\u03c9\u03bd\u03af\u03b5\u03c2)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u03b2\u03b9\u03bf\u03bc\u03b7\u03c7\u03b1\u03bd\u03af\u03b1)",
+    "\u0391\u03c3\u03af\u03b1 \u22652% (Nikkei 225)",
+    "\u0391\u03c3\u03af\u03b1 \u22652% (Kospi)"
+  ],
+  "untranslated_events": [],
+  "source_payload_sha256": "f46ae8bf48ae8022870aabac894dd5b1ac01f75b18fbdbe75a215a828015a0a9",
+  "hashes": {
+    "daily-2026-12-04.json": "d4b50f6962d3b3111b120c9ca475e0b71dc17f3124359646ea5d232d42543539",
+    "editor-prompt.txt": "ea908a972f69d6b9b0e6afd1607b9bda575a93242929ff8144fcbfe57e728716",
+    "editor-response.txt": "a7ee6e6f4bc7f61ef71fad00de4430ddc063c8e69a52667a094a3c204ebbe94c",
+    "omen-daily-2026-12-04.pdf": "be9248ef2dbb6699603363bba3490edcdcb54bb0a77446457175e152e990c4ef"
+  }
+}

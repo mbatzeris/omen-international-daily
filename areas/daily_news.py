@@ -38,8 +38,13 @@ SLUGS = {'CNBC Markets': 'cnbc', 'MarketWatch': 'mw', 'Bloomberg Markets': 'bbg'
 KEYWORDS = re.compile(
     r'\b(?:oil|brent|crude|opec|hormuz|houthi|red sea|tanker|treasur\w*|yield\w*|fed|federal reserve|powell|'
     r'rate cut|rate hike|rate decision|inflation|cpi|ecb|lagarde|boe|nvidia|semiconductor\w*|chip\w*|'
-    r'stocks?|equit\w*|futures|dollar|euro|yen|gold|tariff\w*|nikkei|kospi|hang seng|china|japan|korea)\b',
+    r'stocks?|equit\w*|futures|dollar|euro|yen|gold|tariff\w*|nikkei|kospi|hang seng|china|japan|korea|'
+    r'wall street|s&p|nasdaq|dow|rall\w*|sell-?off|slump\w*|surg\w*|tumbl\w*|'
+    r'jobs?|payrolls?|adp|jolts|ism|pmi|employment|unemployment|jobless|gdp|pce|retail sales|'
+    r'earnings|guidance|outlook|forecast|revenue|testimony|hearing|senate|congress|lawmakers?|'
+    r'export\w*|sanction\w*|iran|bond\w*|hike\w*|stoxx|dax|ftse|cac|europe\w*|asia\w*)\b',
     re.I)
+PER_FEED, MAX_ITEMS = 7, 24
 TAGS = re.compile(r'<[^>]+>')
 SPACES = re.compile(r'\s+')
 
@@ -101,7 +106,9 @@ def collect(issue: str, out_dir: Path, hours: int = 30, until_now: bool = False)
             entry.update(status='error', http=None, bytes=0, sha256=None, items=0,
                          error=f'{type(exc).__name__}: {exc}'[:200])
         feeds.append(entry)
-    seen, kept = set(), []
+    # Newest-first with a per-feed cap: morning Asia headlines must not crowd out the
+    # previous evening's US close wrap, and one busy feed must not fill the packet.
+    seen, kept, per_feed = set(), [], {}
     for item in sorted(items, key=lambda i: i['published'], reverse=True):
         published = datetime.fromisoformat(item['published']).astimezone(ATHENS)
         if not (window_start <= published <= window_end):
@@ -109,11 +116,12 @@ def collect(issue: str, out_dir: Path, hours: int = 30, until_now: bool = False)
         if not KEYWORDS.search(f'{item["title"]} {item["excerpt"]}'):
             continue
         key = SPACES.sub(' ', item['title'].casefold())
-        if key in seen:
+        if key in seen or per_feed.get(item['feed'], 0) >= PER_FEED:
             continue
         seen.add(key)
+        per_feed[item['feed']] = per_feed.get(item['feed'], 0) + 1
         kept.append(item)
-        if len(kept) == 16:
+        if len(kept) == MAX_ITEMS:
             break
     for n, item in enumerate(kept, 1):
         item['id'] = f'{SLUGS[item["feed"]]}-{n}'

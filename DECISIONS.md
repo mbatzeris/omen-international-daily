@@ -110,3 +110,42 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 2026-12-03: No quotes were missing at 08:40 (snapshot 084038 complete: Yahoo 42/42, Treasury full, spreads full). Root cause of the missed edition: daily_prepare picked the LAST entry of an unsorted glob, i.e. a stale 01:31 diagnostic snapshot that lacked ^STOXX50E/^KS11 for 02/12, so make_daily held with "exact Yahoo close missing for 2026-12-02"; the 240-char stderr truncation hid the real error behind the pandas warning, and daily_attempt then reported "no verified price packet" (misleading). Fixed: newest snapshot by sorted name; error text strips warnings; 08:40 self-heals by building the bundle from its own complete snapshot (validated live: 03/12 edition produced, 4 pages CHECK OK, review-only past cutoff). 141 tests.
 
 2026-12-04: VIX made source-proof. Yahoo's ^VIX EOD bar frequently lags at build time (07:30 snapshot missed it; the 3/12 bar was absent at 07:38 while 18.46 was already published), so daily_data_pull.fetch_cboe_vix() now reads CBOE's official VIX_History.csv and fills any session the Yahoo record lacks; the record keeps its Yahoo provenance (fill_source=CBOE) so the venue checks pass, evidence carries vix_source and the index source line prints "VIX: CBOE (VIX History CSV)". VIX YTD base added from CBOE: 14.95 (31/12/2025) -> +23.48%, so the index row is complete. Yesterday's close 18.38 (2/12) verified on both sources.
+
+2026-12-04 analyst upgrade (branch ermis-analyst-upgrade, PR pending):
+- Step 1: patch applied; EFFORT=max; dispatch EDITOR and its fixtures aligned to max.
+- Step 2: inline {market:…} codes render as «(<change>)» behind identity, direction and region gates.
+- Step 3: sector / Nvidia / econ codes built only for the covered session's caption; econ phrases from econ.json.
+- Step 4: Π9 extended to |index|≥1%, hero stock ≥3% and sector extremes ≥1.5%; reading must cite {news:<id>} or {news:none}.
+- Step 5: news_health.py records per-feed yield; no feed met the 5/10 failure rule, nothing added or removed.
+- Step 6: ADP row parsed from the official ADP release on PR Newswire (actual + revised prior), consensus from FF.
+- Step 7: the reading's third sentence uses today's forward events (issue-day rows only, no times typed).
+- Step 8: model unchanged (deepseek-v4.1-flash, effort max); tokens/time recorded in the review note.
+
+2026-12-04 Round 2 (branch ermis-analyst-upgrade, PR #1):
+- Π9 per triggered move; declarations ({news:none}) accepted, printed as «(χωρίς δημοσιευμένη αιτία)» and
+  recorded per condition in the receipt.
+- Overnight futures/Asia codes with mandatory quote time; no code when the quote is missing or older than
+  3 hours; never inside session paragraphs.
+- Headline may be a free Greek sentence with 1–2 codes (session indices, Brent, 10Y, futures, Asia).
+- Calendar translated to Greek with an estimate column; unknown events stay English and are recorded.
+- Layout flows (KeepTogether) targeting 3 pages; gate accepts 3–4 pages and fails an intermediate page
+  below 50% fill.
+
+2026-12-04 Round 3 (branch ermis-analyst-upgrade, PR #1):
+- Π9 conditions carry the fields their region allows; declarations count per line, not per paragraph.
+- The reading must carry the top-ranked overnight move with a real news code when the packet has items.
+- Renderers merge same-paragraph declarations into one sentence; the receipt keeps the per-condition list.
+- Number gate: ≥2 market codes in us_paras, ≥1 in eu_para, Nvidia always with us-nvda.
+- Corrections target only the failed fields and must keep existing cause lines; total editor time above
+  420 s aborts the edition.
+
+2026-12-04 Round 4 (R17/R18):
+- Commodity/rate conditions match tagged row labels (Brent (BZG27), Χρυσός (GCG27)); 10Y reads comm_rows.
+- Declarations never render mid-sentence; unmatched ones are recorded; a coded line must end a complete
+  sentence (no trailing comma, no lowercase continuation).
+- Corrections pass the cause lines that must survive, so rewriting a field cannot drop another cause.
+
+2026-12-04 Round 5 (R19):
+- inline_news substitutes each {news:<id>} with its attribution at the code's position; the prompt
+  requires one claim, one code, immediately after the claim.
+- Declaration lines keep a full stop before the aggregated paragraph note.

@@ -1,0 +1,33 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-04",
+  "session": "2026-12-03",
+  "editor_requested": [
+    "gpt-6.2-sol",
+    "openai-codex",
+    "high"
+  ],
+  "pdf_gate": "passed",
+  "news_none_for": [
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03b5\u03c0\u03b9\u03ba\u03bf\u03b9\u03bd\u03c9\u03bd\u03af\u03b5\u03c2)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b2\u03b9\u03bf\u03bc\u03b7\u03c7\u03b1\u03bd\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b1\u03c3\u03c6\u03ac\u03bb\u03b5\u03b9\u03b5\u03c2)"
+  ],
+  "untranslated_events": [],
+  "editor_calls": 2,
+  "editor_seconds": [
+    138.0,
+    216.3
+  ],
+  "source_payload_sha256": "f46ae8bf48ae8022870aabac894dd5b1ac01f75b18fbdbe75a215a828015a0a9",
+  "hashes": {
+    "daily-2026-12-04.json": "14be287869ec2d0411f8dc624205d895f199ba62470fee6a3867b7833b803104",
+    "editor-attempt1.txt": "d3a352304cc02a969499970ac4bfacd908e4edd2bb99abbc94fc95437452071a",
+    "editor-correction.txt": "dc53ea23a1499aad07df0e9699a6842ca2fd7443d622f5d953f4885c871816e9",
+    "editor-prompt.txt": "111e37ad5ba9bf21e9ec3c523a340b3671e0e830d9137304a9d8289e522d8120",
+    "editor-response.txt": "ca0f9f0584bb7c932f60fdc1b0fca32a4c862a5eef57964aed39a62dc31e945e",
+    "omen-daily-2026-12-04.pdf": "2e497d9771f5a418b513883357090f8291b3b1db0b63262c8f5dbde46906e599"
+  }
+}

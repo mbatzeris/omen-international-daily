@@ -183,10 +183,10 @@ class RendererConformanceTests(unittest.TestCase):
 
     def test_economic_heading_appears_only_with_rows(self):
         with self.render() as doc:
-            self.assertIn('ΟΙΚΟΝΟΜΙΚΑΣΤΟΙΧΕΙΑ', text_of(doc[1]))
+            self.assertIn('ΟΙΚΟΝΟΜΙΚΑΣΤΟΙΧΕΙΑ', ''.join(text_of(page) for page in doc))
         data = dict(self.data, econ=[], econ_source='')
         with self.render(data) as doc:
-            self.assertNotIn('ΟΙΚΟΝΟΜΙΚΑΣΤΟΙΧΕΙΑ', text_of(doc[1]))
+            self.assertNotIn('ΟΙΚΟΝΟΜΙΚΑΣΤΟΙΧΕΙΑ', ''.join(text_of(page) for page in doc))
 
     # ------------------------------------------------------------ metadata
     def test_pdf_title_carries_the_issue_date(self):

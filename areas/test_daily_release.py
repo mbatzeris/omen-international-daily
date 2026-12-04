@@ -26,10 +26,17 @@ class DailyReleaseTests(unittest.TestCase):
         return check([str(self.pdf)])
 
     def draft(self):
-        return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading='Οι δείκτες δεν κινήθηκαν μαζί.',
-                    us_head='Απώλειες για την τεχνολογία', us_paras=['Ο Nasdaq υποχώρησε.', 'Ο Dow ενισχύθηκε.'],
-                    eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Υποχώρησαν οι κύριοι δείκτες.',
-                    comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.')
+        reading = 'Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}'
+        safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
+                for c in write_daily.cause_conditions(self.data)]
+        if safe:
+            reading += '\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + ' {news:none}'
+        return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading=reading,
+                    us_head='Απώλειες για την τεχνολογία', us_paras=['Ο Nasdaq {market:us-nasdaq} υποχώρησε.',
+                                                                'Ο Dow {market:us-dow} ενισχύθηκε.'],
+                    eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.',
+                    comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.',
+                    overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
 
     def editor_run(self, prose):
         folder = Path(self.temp.name) / ISSUE

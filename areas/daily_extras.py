@@ -22,6 +22,7 @@ BLS_JOLTS = 'https://api.bls.gov/publicAPI/v1/timeseries/data/JTS000000000000000
 BLS_SCHEDULE = 'https://www.bls.gov/schedule/news_release/empsit.htm'
 FED_CALENDAR = 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'
 PRN_SEARCH = 'https://www.prnewswire.com/search/news/?keyword=ISM+Manufacturing+PMI&pagesize=50'
+PRN_ADP_SEARCH = 'https://www.prnewswire.com/search/news/?keyword=ADP+National+Employment+Report&pagesize=50'
 FF_FEED = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
 ATHENS = __import__('zoneinfo').ZoneInfo('Europe/Athens')
 GR_MONTHS = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'April': 'Απρ.', 'May': 'Μάι.',
@@ -155,6 +156,37 @@ def first_ism_article() -> str:
     return links[0]
 
 
+def parse_adp(text: str, period_name: str = '') -> dict:
+    """Actual, revised prior and period from an ADP National Employment Report release."""
+    actual = re.search(r'increased by ([\d,]+) jobs in (\w+)', text)
+    revised = re.search(r'was revised from ([\d,]+) to ([\d,]+)', text)
+    if not actual:
+        raise ValueError('ADP release: jobs figure not found')
+    month = actual.group(2)
+    periods = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'April': 'Απρ.', 'May': 'Μάι.',
+               'June': 'Ιούν.', 'July': 'Ιούλ.', 'August': 'Αύγ.', 'September': 'Σεπ.', 'October': 'Οκτ.',
+               'November': 'Νοέ.', 'December': 'Δεκ.'}
+    return {'actual': int(actual.group(1).replace(',', '')),
+            'prior': int(revised.group(2).replace(',', '')) if revised else None,
+            'period': f'{periods.get(month, month)} {period_name}' if period_name else periods.get(month, month)}
+
+
+def adp_row(events: list[dict], session: date) -> dict:
+    if not has_release(events, session, 'ADP'):
+        raise ValueError('no ADP release on the covered session')
+    html = fetch(PRN_ADP_SEARCH)
+    links = re.findall(r'href="(/news-releases/adp-national-employment-report-private-sector-employment-increased-by-[^"]+\.html)"', html)
+    if not links:
+        raise ValueError('ADP release link not found on PR Newswire')
+    url = 'https://www.prnewswire.com' + links[0]
+    parsed = parse_adp(plain(fetch(url)), str(session.year))
+    cons = (ff_quote(events, session, 'ADP', 'forecast') or '—').replace('K', '').replace('%', '').strip('~ ')
+    return {'name': 'ADP απασχόληση', 'period': parsed['period'],
+            'prior': greek_cell(parsed['prior'], 'χιλ.') if parsed['prior'] is not None else '—',
+            'cons': greek_cell(cons, 'χιλ.'), 'actual': greek_cell(parsed['actual'], 'χιλ.'),
+            'unit': 'χιλ.', 'source': {'publisher': 'ADP · PR Newswire', 'url': url}}
+
+
 def hicp_rows(events: list[dict], bundle: Path, session: date) -> tuple[dict, dict]:
     if not any('CPI Flash Estimate' in e['name'] and e['date'] == session.isoformat() for e in events):
         raise ValueError('no CPI flash release on the covered session')
@@ -270,6 +302,52 @@ def next_fomc_decision(issue: date) -> date | None:
     return None
 
 
+EVENT_EL = {
+    'Average Hourly Earnings m/m': 'Μέσες ωριαίες αποδοχές, μηνιαία',
+    'Non-Farm Employment Change': 'Μη αγροτικές θέσεις εργασίας',
+    'Unemployment Rate': 'Ανεργία',
+    'Prelim UoM Consumer Sentiment': 'Καταναλωτικό κλίμα Michigan (προκαταρκτικό)',
+    'Prelim UoM Inflation Expectations': 'Πληθωριστικές προσδοκίες Michigan (προκαταρκτικές)',
+    'Federal Funds Rate': 'Απόφαση Fed',
+    'FOMC Statement': 'Ανακοίνωση Fed',
+    'FOMC Economic Projections': 'Προβλέψεις Fed',
+    'FOMC Press Conference': 'Συνέντευξη Τύπου Fed',
+    'ADP Non-Farm Employment Change': 'ADP, μεταβολή θέσεων εργασίας',
+    'JOLTS Job Openings': 'Ανοικτές θέσεις εργασίας JOLTS',
+    'ISM Manufacturing PMI': 'Δείκτης ISM μεταποίησης',
+    'ISM Services PMI': 'Δείκτης ISM υπηρεσιών',
+    'CPI m/m': 'ΕνΔΤΚ, μηνιαίος',
+    'Core CPI m/m': 'ΕνΔΤΚ, βασικός, μηνιαίος',
+    'CPI y/y': 'ΕνΔΤΚ, ετήσιος',
+    'Core CPI y/y': 'ΕνΔΤΚ, βασικός, ετήσιος',
+    'PPI m/m': 'Τιμές παραγωγού, μηνιαίες',
+    'Core PPI m/m': 'Τιμές παραγωγού, βασικές, μηνιαίες',
+    'Retail Sales m/m': 'Λιανικές πωλήσεις, μηνιαίες',
+    'Core Retail Sales m/m': 'Λιανικές πωλήσεις, βασικές, μηνιαίες',
+    'GDP q/q': 'ΑΕΠ, τριμηνιαίο',
+    'Prelim GDP q/q': 'ΑΕΠ, προκαταρκτικό, τριμηνιαίο',
+    'Final GDP q/q': 'ΑΕΠ, τελικό, τριμηνιαίο',
+    'Unemployment Claims': 'Αιτήσεις επιδόματος ανεργίας',
+    'Flash Manufacturing PMI': 'PMI μεταποίησης (προκαταρκτικό)',
+    'Flash Services PMI': 'PMI υπηρεσιών (προκαταρκτικό)',
+    'ECB Main Refinancing Rate': 'Απόφαση ΕΚΤ για τα επιτόκια',
+    'ECB Press Conference': 'Συνέντευξη Τύπου ΕΚΤ',
+    'ECB President Lagarde Speaks': 'Ομιλία της προέδρου της ΕΚΤ Christine Lagarde',
+    'BOE Official Bank Rate': 'Απόφαση Τράπεζας της Αγγλίας',
+    'BOE Gov Bailey Speaks': 'Ομιλία του διοικητή της BoE Andrew Bailey',
+    'Empire State Manufacturing Index': 'Δείκτης μεταποίησης Empire State',
+    'Philadelphia Fed Manufacturing Index': 'Δείκτης μεταποίησης Philadelphia Fed',
+    'CB Consumer Confidence': 'Καταναλωτική εμπιστοσύνη Conference Board',
+    'Existing Home Sales': 'Πωλήσεις υφιστάμενων κατοικιών',
+    'New Home Sales': 'Πωλήσεις νέων κατοικιών',
+}
+
+
+def forecast_cell(value) -> str:
+    text = str(value or '').strip()
+    return text or '—'
+
+
 def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list[dict]]:
     regions = {'EUR': 'Ευρωζώνη', 'USD': 'ΗΠΑ', 'GBP': 'Βρετανία'}
     rows, sources = [], []
@@ -280,21 +358,21 @@ def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list
         stamp = datetime.fromisoformat(event['athens_at'])
         rows.append([gr_day(stamp.date()), stamp.strftime('%H:%M'),
                      regions.get(event['country'], event['country']),
-                     event['name'].replace('ECB President Lagarde Speaks',
-                                           'Ομιλία της προέδρου της ΕΚΤ Christine Lagarde')])
+                     EVENT_EL.get(event['name'], event['name']),
+                     forecast_cell(event.get('forecast'))])
         sources.append({'publisher': 'Forex Factory', 'url': FF_FEED})
     try:
         day = next_employment_report(issue)
         if day:
             rows.append([gr_day(day), athens_time(day, 8, 30, 'America/New_York'), 'ΗΠΑ',
-                         'Έκθεση απασχόλησης'])
+                         'Έκθεση απασχόλησης', '—'])
             sources.append({'publisher': 'U.S. Bureau of Labor Statistics', 'url': BLS_SCHEDULE})
     except Exception:  # noqa: BLE001 - the schedule page is best effort
         pass
     try:
         day = next_fomc_decision(issue)
         if day:
-            rows.append([gr_day(day), athens_time(day, 14, 0, 'America/New_York'), 'ΗΠΑ', 'Απόφαση Fed'])
+            rows.append([gr_day(day), athens_time(day, 14, 0, 'America/New_York'), 'ΗΠΑ', 'Απόφαση Fed', '—'])
             sources.append({'publisher': 'Federal Reserve', 'url': FED_CALENDAR})
     except Exception:  # noqa: BLE001
         pass
@@ -353,6 +431,10 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001
             print('ism skipped:', str(exc)[:120])
         try:
+            us_rows.append(adp_row(events, session))
+        except Exception as exc:  # noqa: BLE001
+            print('adp skipped:', str(exc)[:120])
+        try:
             eu_rows.extend(hicp_rows(events, bundle, session))
         except Exception as exc:  # noqa: BLE001
             print('hicp skipped:', str(exc)[:120])
@@ -410,7 +492,7 @@ def main(argv=None) -> int:
         if us_rows:
             us_day = next((e['date'] for e in events
                            if e['date'] == session.isoformat()
-                           and ('JOLTS' in e['name'] or 'ISM' in e['name'])), None)
+                           and ('JOLTS' in e['name'] or 'ISM' in e['name'] or 'ADP' in e['name'])), None)
             label = f"ΗΠΑ · {date.fromisoformat(us_day):%d/%m}" if us_day else f'ΗΠΑ · {session:%d/%m}'
             groups.append({'label': label, 'rows': us_rows})
         if eu_rows:

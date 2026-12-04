@@ -45,10 +45,18 @@ class DailyRehearsal(unittest.TestCase):
             cal.write_text(json.dumps(research), encoding='utf-8')
             out = root / 'rehearsal' / source_issue
             response = dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street',
-                            reading='Οι δείκτες δεν κινήθηκαν μαζί.', us_head='Η εικόνα στις ΗΠΑ',
-                            us_paras=['Οι κλάδοι κινήθηκαν μεικτά.', 'Ο Dow ενισχύθηκε.'],
-                            eu_head='Η εικόνα στην Ευρώπη', eu_para='Οι δείκτες κινήθηκαν ανοδικά.',
-                            comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.')
+                            reading='Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}', us_head='Η εικόνα στις ΗΠΑ',
+                            us_paras=['Οι κλάδοι κινήθηκαν μεικτά, με τον Nasdaq {market:us-nasdaq} χαμηλότερα.',
+                                      'Ο Dow {market:us-dow} ενισχύθηκε.'],
+                            eu_head='Η εικόνα στην Ευρώπη', eu_para='Ο DAX {market:eu-dax} κινήθηκε ανοδικά.',
+                            comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.',
+                            overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+            safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
+                    for c in write_daily.cause_conditions(payload)]
+            if safe:
+                tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+                response['reading'] += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe))
+                                        + tail + ' {news:none}')
             with patch.object(write_daily, 'call_astra', return_value=json.dumps(response)) as editor:
                 if damage:
                     with self.assertRaisesRegex(ValueError, 'hash'):
