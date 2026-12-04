@@ -508,3 +508,17 @@ class ExtendedCauseThresholdTests(unittest.TestCase):
         payload = {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Brent', '1 $', '1 $', '+0,10%']]}
         with self.assertRaisesRegex(ValueError, 'reading must cite'):
             write_daily.check_cause(self.prose('Οι δείκτες δεν κινήθηκαν μαζί.'), payload, {})
+
+
+class ForwardEventsFactsTest(unittest.TestCase):
+    def test_forward_block_keeps_only_the_issue_day(self):
+        payload = {'issue_date': '2026-12-04', 'forward_rows': [
+            ['Παρ. 04/12', '15:30', 'ΗΠΑ', 'Έκθεση απασχόλησης'],
+            ['Τετ. 09/12', '21:00', 'ΗΠΑ', 'Απόφαση Fed']]}
+        block = write_daily.forward_block(payload)
+        self.assertIn('Έκθεση απασχόλησης', block)
+        self.assertNotIn('Απόφαση Fed', block)
+
+    def test_forward_block_defaults_when_nothing_is_scheduled(self):
+        self.assertEqual(write_daily.forward_block({'issue_date': '2026-12-04'}),
+                         'Κανένα προγραμματισμένο γεγονός.')
