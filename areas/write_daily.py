@@ -1229,6 +1229,8 @@ def main(argv=None):
             receipt = {'status': 'review_only', 'issue': a.issue, 'session': payload['report_date'],
                        'editor_requested': [MODEL, PROVIDER, EFFORT], 'pdf_gate': 'passed',
                        'news_none_for': (audit or {}).get('news_none_for', []),
+                       'news_none_unmatched': (audit or {}).get('news_none_unmatched', []),
+                       'conditions': (audit or {}).get('conditions', []),
                        'untranslated_events': untranslated_events(payload),
                        'editor_calls': len(calls), 'editor_seconds': calls,
                        'source_payload_sha256': hashlib.sha256(frozen).hexdigest(),
