@@ -455,7 +455,8 @@ def inline_market(line: str, field: str, region: str, shorts: dict[str, str]) ->
         short = shorts[f'{{market:{slug}}}']
         window = fold(' '.join(line[:match.start()].split()[-9:]))
         if not any(name in window for name in INLINE_NAMES.get(slug, ())):
-            raise ValueError(f'{field}: inline market code must follow its instrument name')
+            raise ValueError(f'{field}: inline market code must follow its instrument name '
+                             f'[{{market:{slug}}} after: {window[-80:]!r}]')
         left = max(b for b in bounds if b <= match.start())
         right = next(b for b in bounds if b >= match.end())
         clause = fold(line[left:right])
@@ -906,6 +907,12 @@ def main(argv=None):
             raw = call_astra(prompt)
             prose = decode_editorial(raw, moves, event, payload, news, packet)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
+        if not a.dry and isinstance(exc, ValueError) and 'raw' in locals():
+            failed = folder / 'editor-failed'
+            failed.mkdir(exist_ok=True)
+            (failed / 'editor-response.txt').write_text(raw, encoding='utf-8')
+            (failed / 'editor-prompt.txt').write_text(prompt, encoding='utf-8')
+            (failed / 'editor-error.txt').write_text(str(exc), encoding='utf-8')
         print(f'WRITER FAILED: {exc}', file=sys.stderr)
         return 1
 
