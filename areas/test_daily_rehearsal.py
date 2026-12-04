@@ -45,7 +45,7 @@ class DailyRehearsal(unittest.TestCase):
             cal.write_text(json.dumps(research), encoding='utf-8')
             out = root / 'rehearsal' / source_issue
             response = dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street',
-                            reading='Οι δείκτες δεν κινήθηκαν μαζί.', us_head='Η εικόνα στις ΗΠΑ',
+                            reading='Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}', us_head='Η εικόνα στις ΗΠΑ',
                             us_paras=['Οι κλάδοι κινήθηκαν μεικτά.', 'Ο Dow ενισχύθηκε.'],
                             eu_head='Η εικόνα στην Ευρώπη', eu_para='Οι δείκτες κινήθηκαν ανοδικά.',
                             comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.')

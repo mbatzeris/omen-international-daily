@@ -619,7 +619,7 @@ def ten_year_bp(payload: dict):
 
 
 def check_cause(prose: dict, payload: dict, packet: dict) -> None:
-    """Π9: a ≥2% oil move or a ≥5bp 10Y move needs a sourced cause, not description."""
+    """Π9: big index, stock, sector, oil or yield moves need a sourced cause."""
     needed = []
     oil = brent_pct(payload)
     if oil is not None and abs(oil) >= 2:
@@ -627,11 +627,35 @@ def check_cause(prose: dict, payload: dict, packet: dict) -> None:
     basis = ten_year_bp(payload)
     if basis is not None and abs(basis) >= 5:
         needed.append('10ετές ≥5 μ.β.')
-    if not needed:
-        return
+
+    def pct_of(name):
+        for row in payload.get('index_rows') or []:
+            if row and row[0] == name and len(row) > 2 and row[2]:
+                match = PERCENT_CELL.fullmatch(str(row[2]).strip())
+                if match:
+                    value = float(match.group(2).replace(',', '.'))
+                    return -value if match.group(1) in '−-' else value
+        return None
+
+    if any((value := pct_of(name)) is not None and abs(value) >= 1
+           for name in ('S&P 500', 'Nasdaq Composite', 'Euro STOXX 50')):
+        needed.append('δείκτης ≥1%')
+    hero = payload.get('hero') or {}
+    if str(hero.get('third_label', '')).upper() == 'NVIDIA':
+        match = PERCENT_CELL.fullmatch(str(hero.get('third_value', '')).strip())
+        if match and float(match.group(2).replace(',', '.')) >= 3:
+            needed.append('μετοχή hero ≥3%')
+    sectors = payload.get('sectors_us') or []
+    if sectors and max(abs(float(change)) for _name, change in sectors) >= 1.5:
+        needed.append('κλάδος ≥1,5%')
     chunks = [prose[k] for k in TEXT_FIELDS] + [p for p in prose['us_paras']]
-    if not any('{news:' in chunk for chunk in chunks):
+    joined = ' '.join(chunks)
+    cited = any(re.search(r'\{news:(?!none\})', chunk) for chunk in chunks)
+    declared = '{news:none}' in joined
+    if needed and not (cited or (declared and not packet.get('items'))):
         raise ValueError('Π9: cause required for ' + ' και '.join(needed) + '; use a {news:<id>} code')
+    if '{news:' not in prose['reading']:
+        raise ValueError('Π9: the reading must cite a news item ({news:<id>}) or {news:none}')
     if not packet.get('items') and '{news:none}' not in ' '.join(chunks):
         raise ValueError('Π9: the news block is empty; declare the check with {news:none}')
 
@@ -731,7 +755,7 @@ def inline_econ(line: str, econ: dict[str, str], field: str) -> str | None:
 def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[str, str] | None = None,
                     shorts: dict[str, str] | None = None, econ: dict[str, str] | None = None) -> dict:
     """Return the final text without touching the fact payload or draft response."""
-    news = news or {}
+    news = news or news_refs({'items': [], 'feeds': []})
     tags = news_tags(news)
     shorts = dict(shorts or {})
     econ = econ or {}

@@ -26,7 +26,7 @@ class DailyReleaseTests(unittest.TestCase):
         return check([str(self.pdf)])
 
     def draft(self):
-        return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading='Οι δείκτες δεν κινήθηκαν μαζί.',
+        return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading='Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}',
                     us_head='Απώλειες για την τεχνολογία', us_paras=['Ο Nasdaq υποχώρησε.', 'Ο Dow ενισχύθηκε.'],
                     eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Υποχώρησαν οι κύριοι δείκτες.',
                     comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.')

@@ -29,7 +29,7 @@ class DailyEditorGateTests(unittest.TestCase):
         self.raw_payload = SOURCE.read_bytes()
         self.payload = json.loads(self.raw_payload)
         self.draft = dict(
-            headline=HEADLINE, reading='Οι δείκτες δεν κινήθηκαν μαζί.',
+            headline=HEADLINE, reading='Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}',
             us_head='Απώλειες για την τεχνολογία',
             us_paras=['Ο Nasdaq υποχώρησε.', 'Ο Dow ενισχύθηκε.'],
             eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Υποχώρησαν οι κύριοι δείκτες.',
@@ -85,7 +85,10 @@ class DailyEditorGateTests(unittest.TestCase):
                 (folder / 'inputs.json').write_text(json.dumps(inputs), encoding='utf-8')
             stdout, stderr = io.StringIO(), io.StringIO()
             args = ['--issue', ISSUE] + (['--dry'] if dry else [])
-            model = json.dumps(self.draft | (changes or {}), ensure_ascii=False)
+            merged = self.draft | (changes or {})
+            if '{news:' not in merged.get('reading', ''):
+                merged['reading'] += '\n{news:none}'
+            model = json.dumps(merged, ensure_ascii=False)
             with (patch.object(write_daily, 'OUT', Path(tmp)),
                   patch.object(write_daily, 'call_astra', return_value=model) as astra,
                   redirect_stdout(stdout), redirect_stderr(stderr)):
@@ -251,7 +254,7 @@ class HolidayCommodityGateTests(unittest.TestCase):
         self.moves = write_daily.market_moves(self.payload)
         self.draft = dict(
             headline=HEADLINE,
-            reading='Η συνεδρίαση δεν ήταν ενιαία.\n{market:us-spx-low}\nΟι κλάδοι κινήθηκαν μεικτά.',
+            reading='Η συνεδρίαση δεν ήταν ενιαία.\n{market:us-spx-low}\nΟι κλάδοι κινήθηκαν μεικτά.\n{news:none}',
             us_head='Μεικτή εικόνα', us_paras=['Ο Dow ενισχύθηκε.', 'Ο Nasdaq υποχώρησε.'],
             eu_head='Άνοδος στην Ευρώπη', eu_para='Οι δείκτες ενισχύθηκαν.',
             comm_head='Άνοδος στο πετρέλαιο',
@@ -293,7 +296,7 @@ class HolidayCommodityGateTests(unittest.TestCase):
 
     def test_day_low_is_mandatory_in_the_reading_above_two_percent(self):
         with self.assertRaisesRegex(ValueError, 'Π3'):
-            self.decode(reading='Η συνεδρίαση δεν ήταν ενιαία.')
+            self.decode(reading='Η συνεδρίαση δεν ήταν ενιαία.\n{news:none}')
         rendered = self.decode()['reading']
         self.assertIn('6.970,11', rendered)
         self.assertIn('3,20%', rendered)
@@ -319,7 +322,7 @@ class HolidayCommodityGateTests(unittest.TestCase):
 
     def test_small_swing_does_not_require_a_day_low_reference(self):
         payload = dict(self.payload, spx_day_low={'value': 7_150.0, 'prior_close': 7_200.78, 'pct': -0.7})
-        prose = dict(self.draft, reading='Η συνεδρίαση δεν ήταν ενιαία.')
+        prose = dict(self.draft, reading='Η συνεδρίαση δεν ήταν ενιαία.\n{news:none}')
         write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False),
                                      write_daily.market_moves(payload), '', payload)
 
@@ -340,7 +343,7 @@ class NewsCauseGateTests(unittest.TestCase):
     MOVES = {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'}
 
     @classmethod
-    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.'):
+    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.\n{news:none}'):
         prose = {field: 'Περιγραφή χωρίς μέτρηση.' for field in write_daily.TEXT_FIELDS}
         prose.update(headline=cls.HEAD, reading=reading,
                      us_paras=['Πρώτη παράγραφος.', 'Δεύτερη παράγραφος.'])
@@ -358,8 +361,10 @@ class NewsCauseGateTests(unittest.TestCase):
 
     def test_empty_packet_requires_the_declared_source_check(self):
         empty = {'items': [], 'feeds': [{'name': 'Rigzone', 'status': 'ok'}]}
+        silent = self.prose()
+        silent['reading'] = 'Οι πηγές ελέγχθηκαν.'
         with self.assertRaisesRegex(ValueError, 'Π9'):
-            write_daily.check_cause(self.prose(), self.payload(), empty)
+            write_daily.check_cause(silent, self.payload(), empty)
         prose = self.prose('Οι πηγές ελέγχθηκαν.\n{news:none}')
         write_daily.check_cause(prose, self.payload(), empty)
         text = write_daily.render_editorial(prose, self.MOVES, '', write_daily.news_refs(empty))
@@ -400,7 +405,7 @@ class InlineMarketCodeTests(unittest.TestCase):
               '{market:comm-brent}': '+4,81%'}
 
     @classmethod
-    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.'):
+    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.\n{news:none}'):
         prose = {field: 'Περιγραφή χωρίς μέτρηση.' for field in write_daily.TEXT_FIELDS}
         prose.update(headline=cls.HEAD, reading=reading,
                      us_paras=['Πρώτη παράγραφος.', 'Δεύτερη παράγραφος.'])
@@ -471,3 +476,35 @@ class SectorNvidiaEconCodeTests(unittest.TestCase):
         text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'},
                                             '', shorts={'{market:us-nvda}': '−3,16%'})
         self.assertEqual(text['reading'], 'Η Nvidia (−3,16%) υποχώρησε μετά την ακρόαση.')
+
+
+class ExtendedCauseThresholdTests(unittest.TestCase):
+    """Π9 covers indices, the hero stock and the widest sector, not only oil and yields."""
+
+    PACKET = {'items': [{'id': 'rigzone-1', 'feed': 'Rigzone', 'athens': '01/12 23:07',
+                         'title': 'Oil Surges as Middle East Risks Intensify'}],
+              'feeds': [{'name': 'Rigzone', 'status': 'ok'}]}
+
+    @staticmethod
+    def prose(reading='Η συνεδρίαση κύλησε ήρεμα.\n{news:none}'):
+        prose = {field: 'Περιγραφή χωρίς μέτρηση.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading=reading,
+                     us_paras=['Πρώτη παράγραφος.', 'Δεύτερη παράγραφος.'])
+        return prose
+
+    def test_nvidia_hero_move_above_three_percent_needs_a_source(self):
+        payload = {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Brent', '1 $', '1 $', '+0,10%']],
+                   'hero': {'third_label': 'NVIDIA', 'third_value': '−3,16%'}}
+        with self.assertRaisesRegex(ValueError, 'μετοχή hero'):
+            write_daily.check_cause(self.prose(), payload, self.PACKET)
+
+    def test_index_move_above_one_percent_needs_a_source(self):
+        payload = {'index_rows': [['Euro STOXX 50', '6.100,00', '+1,19%', '+7,00%']],
+                   'comm_rows': []}
+        with self.assertRaisesRegex(ValueError, 'δείκτης'):
+            write_daily.check_cause(self.prose(), payload, self.PACKET)
+
+    def test_reading_must_cite_or_declare_a_news_check(self):
+        payload = {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Brent', '1 $', '1 $', '+0,10%']]}
+        with self.assertRaisesRegex(ValueError, 'reading must cite'):
+            write_daily.check_cause(self.prose('Οι δείκτες δεν κινήθηκαν μαζί.'), payload, {})
