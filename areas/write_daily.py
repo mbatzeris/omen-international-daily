@@ -830,6 +830,20 @@ def cause_conditions(payload: dict) -> list[dict]:
     return out
 
 
+def satisfied_cause_lines(prose: dict, payload: dict) -> list[str]:
+    """Verbatim lines of the first draft that already answer a Π9 condition (kept on correction)."""
+    out = []
+    for condition in cause_conditions(payload):
+        for field in condition['fields']:
+            value = prose.get(field, '')
+            for text in ([value] if isinstance(value, str) else value or []):
+                for line in str(text).splitlines():
+                    if (any(name in fold(line) for name in condition['names'])
+                            and re.search(r'\{news:(?!none\})', line) and line not in out):
+                        out.append(line.strip())
+    return out
+
+
 def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None) -> None:
     """Π9: each triggered move needs its own line, in the fields its region allows (R11/R12)."""
     fields = (*TEXT_FIELDS, 'us_paras')
@@ -1172,11 +1186,13 @@ def main(argv=None):
             target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
                              if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
             if target:
+                keep = satisfied_cause_lines(first, payload) if isinstance(first, dict) else []
+                keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της προηγούμενης '
+                             'απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
                 fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
                        f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
-                       'Διατήρησε αυτούσιες τις γραμμές αιτίας που ήδη ικανοποιούν άλλες κινήσεις· '
-                       'μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}. '
-                       'Απάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
+                       'Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
+                       '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
             else:
                 fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
                        f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
