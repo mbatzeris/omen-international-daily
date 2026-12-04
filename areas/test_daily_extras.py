@@ -36,7 +36,7 @@ class ExtrasTests(unittest.TestCase):
         names = [row[3] for row in rows]
         self.assertNotIn('GDP q/q', names)
         self.assertIn('Ομιλία της προέδρου της ΕΚΤ Christine Lagarde', names)
-        self.assertIn('BoE speak', names)
+        self.assertIn('BoE speak', names)  # unknown events stay in English
         self.assertIn('Έκθεση απασχόλησης', names)
         self.assertIn('Απόφαση Fed', names)
         stamps = [(int(r[0].split()[1][:2]), int(r[0].split()[1][3:]), r[1]) for r in rows]

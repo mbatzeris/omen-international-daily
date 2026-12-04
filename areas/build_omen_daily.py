@@ -471,91 +471,92 @@ def build(data: dict, out_path: Path) -> Path:
     S.append(Spacer(1, 6))
     watch_text = ' '.join(f'<font name="Inter-SemiBold" color="{COLORS["GOLD_L"]}">{title}</font>'
                           f'<font color="#e8e3d6">{body}</font>' for title, body in data['watch'])
-    panel = [[Paragraph('ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ', S_WLAB), Paragraph(watch_text, S_WATCH)]]
     label_width = 34 * 72 / 25.4
+    panel = []
+    if data.get('overnight'):
+        panel.append([Paragraph(data['overnight'], S_WATCH), ''])
+    panel.append([Paragraph('ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ', S_WLAB), Paragraph(watch_text, S_WATCH)])
     pt = Table(panel, colWidths=[label_width, CW - label_width])
-    pt.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), NAVY),
-                            ('LEFTPADDING', (0, 0), (-1, -1), 10), ('RIGHTPADDING', (0, 0), (-1, -1), 10),
-                            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                            ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 9)]))
+    style = [('BACKGROUND', (0, 0), (-1, -1), NAVY),
+             ('LEFTPADDING', (0, 0), (-1, -1), 10), ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+             ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 9)]
+    if data.get('overnight'):
+        style.append(('SPAN', (0, 0), (1, 0)))
+    pt.setStyle(TableStyle(style))
     S.append(pt)
 
     section(S, 'ΗΠΑ', data['us_head'], data['us_paras'])
-    S.append(PageBreak())
 
-    # ---------------------------------------------------------------- page 2
+    # ---------------------------------------------------------------- flowing blocks (R8)
     if data.get('econ'):
-        S.append(Paragraph('ΟΙΚΟΝΟΜΙΚΑ ΣΤΟΙΧΕΙΑ', S_LABEL))
+        econ_flow = [Paragraph('ΟΙΚΟΝΟΜΙΚΑ ΣΤΟΙΧΕΙΑ', S_LABEL)]
         if data.get('econ_head'):
-            S.append(Paragraph(data['econ_head'], S_H2))
-        S.append(Spacer(1, 4))
+            econ_flow.append(Paragraph(data['econ_head'], S_H2))
+        econ_flow.append(Spacer(1, 4))
         erows = [['Στοιχείο', 'Περίοδος', 'Προηγ.', 'Εκτίμηση', 'Πραγματ.', 'Μονάδα']] + data['econ']
-        S.append(table(erows, [CW * 0.34, CW * 0.16, CW * 0.12, CW * 0.13, CW * 0.13, CW * 0.12],
-                       group_idx=[i + 1 for i in data.get('econ_groups', [])],
-                       aligns={2: 'RIGHT', 3: 'RIGHT', 4: 'RIGHT', 5: 'RIGHT'}))
+        econ_flow.append(table(erows, [CW * 0.34, CW * 0.16, CW * 0.12, CW * 0.13, CW * 0.13, CW * 0.12],
+                               group_idx=[i + 1 for i in data.get('econ_groups', [])],
+                               aligns={2: 'RIGHT', 3: 'RIGHT', 4: 'RIGHT', 5: 'RIGHT'}))
         if data.get('econ_source'):
-            S.append(Paragraph(data['econ_source'], S_SRC))
+            econ_flow.append(Paragraph(data['econ_source'], S_SRC))
         if data.get('econ_para'):
-            S.append(Spacer(1, 5))
-            S.append(Paragraph(data['econ_para'], S_BODY))
-        S.append(Spacer(1, 12))
+            econ_flow.append(Spacer(1, 5))
+            econ_flow.append(Paragraph(data['econ_para'], S_BODY))
+        econ_flow.append(Spacer(1, 12))
+        S.append(KeepTogether(econ_flow))
 
-    S.append(Paragraph(f"{gold('Διάγραμμα 1')} · {data['sector_us_caption']}", S_CAP))
-    S.append(Spacer(1, 2))
-    S.append(bar_chart(data['sectors_us'], data['sector_us_caption']))
-    S.append(Paragraph(f"Πηγή: {data['sector_us_source']}", S_SRC))
-    S.append(Spacer(1, 12))
+    S.append(KeepTogether([Paragraph(f"{gold('Διάγραμμα 1')} · {data['sector_us_caption']}", S_CAP),
+                           Spacer(1, 2), bar_chart(data['sectors_us'], data['sector_us_caption']),
+                           Paragraph(f"Πηγή: {data['sector_us_source']}", S_SRC), Spacer(1, 12)]))
 
-    S.append(Paragraph('ΕΥΡΩΠΗ ΚΑΙ ΑΣΙΑ', S_LABEL))
-    S.append(Paragraph(data['eu_head'], S_H2))
-    S.append(Paragraph(data['eu_para'], S_BODY))
+    eu_flow = [Paragraph('ΕΥΡΩΠΗ ΚΑΙ ΑΣΙΑ', S_LABEL), Paragraph(data['eu_head'], S_H2),
+               Paragraph(data['eu_para'], S_BODY)]
     if data.get('asia_para'):
-        S.append(Spacer(1, 5))
-        S.append(Paragraph(data['asia_para'], S_BODY))
-    S.append(PageBreak())
+        eu_flow += [Spacer(1, 5), Paragraph(data['asia_para'], S_BODY)]
+    S.append(KeepTogether(eu_flow))
 
-    # ---------------------------------------------------------------- page 3
-    S.append(Paragraph('ΟΙ ΑΓΟΡΕΣ ΣΕ ΑΡΙΘΜΟΥΣ', S_LABEL))
-    S.append(Paragraph('Δείκτες μετοχών', S_H2))
     rows = [['Δείκτης', 'Κλείσιμο', 'Ημέρα', 'Από αρχές έτους']]
     for r in data['index_rows']:
         rows.append(r)
     t = table(rows, [CW * 0.40, CW * 0.22, CW * 0.19, CW * 0.19], group_idx=[i + 1 for i in data['index_groups']],
               aligns={1: 'RIGHT', 2: 'RIGHT', 3: 'RIGHT'})
-    S.append(t)
-    S.append(Paragraph(f"Πηγή: {data['index_source']}", S_SRC))
-    S.append(Spacer(1, 10))
+    S.append(KeepTogether([Paragraph('ΟΙ ΑΓΟΡΕΣ ΣΕ ΑΡΙΘΜΟΥΣ', S_LABEL),
+                           Paragraph('Δείκτες μετοχών', S_H2), t,
+                           Paragraph(f"Πηγή: {data['index_source']}", S_SRC), Spacer(1, 10)]))
 
     if data.get('sectors_eu'):
-        S.append(Paragraph(f"{gold('Διάγραμμα 2')} · {data['sector_eu_caption']}", S_CAP))
-        S.append(Spacer(1, 2))
-        S.append(bar_chart(data['sectors_eu'], data['sector_eu_caption']))
-        S.append(Paragraph(f"Πηγή: {data['sector_eu_source']}", S_SRC))
-        S.append(Spacer(1, 12))
+        S.append(KeepTogether([Paragraph(f"{gold('Διάγραμμα 2')} · {data['sector_eu_caption']}", S_CAP),
+                               Spacer(1, 2), bar_chart(data['sectors_eu'], data['sector_eu_caption']),
+                               Paragraph(f"Πηγή: {data['sector_eu_source']}", S_SRC), Spacer(1, 12)]))
 
-    S.append(Paragraph('ΕΜΠΟΡΕΥΜΑΤΑ, ΣΥΝΑΛΛΑΓΜΑ, ΟΜΟΛΟΓΑ', S_LABEL))
-    S.append(Paragraph(data['comm_head'], S_H2))
-    S.append(Paragraph(data['comm_para'], S_BODY))
-    S.append(PageBreak())
+    S.append(KeepTogether([Paragraph('ΕΜΠΟΡΕΥΜΑΤΑ, ΣΥΝΑΛΛΑΓΜΑ, ΟΜΟΛΟΓΑ', S_LABEL),
+                           Paragraph(data['comm_head'], S_H2), Paragraph(data['comm_para'], S_BODY)]))
 
-    # ---------------------------------------------------------------- page 4
     rows = [['Τίτλος', data.get('comm_close_label', 'Κλείσιμο'), data.get('comm_prev_label', 'Προηγ.'), 'Ημέρα']] + data['comm_rows']
-    S.append(table(rows, [CW * 0.52, CW * 0.17, CW * 0.17, CW * 0.14],
-                   group_idx=[i + 1 for i in data['comm_groups']], aligns={1: 'RIGHT', 2: 'RIGHT', 3: 'RIGHT'}))
+    comm_flow = [table(rows, [CW * 0.52, CW * 0.17, CW * 0.17, CW * 0.14],
+                       group_idx=[i + 1 for i in data['comm_groups']], aligns={1: 'RIGHT', 2: 'RIGHT', 3: 'RIGHT'})]
     if data.get('rates_note'):
-        S.append(Spacer(1, 2))
-        S.append(Paragraph(data['rates_note'], S_SRC))
-    S.append(Paragraph(data['comm_source'], S_SRC))
+        comm_flow += [Spacer(1, 2), Paragraph(data['rates_note'], S_SRC)]
+    comm_flow.append(Paragraph(data['comm_source'], S_SRC))
+    S.append(KeepTogether(comm_flow))
 
     if data.get('forward_rows'):
         S.append(Spacer(1, 12))
         S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))
         S.append(Spacer(1, 2))
-        frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός']] + data['forward_rows']
-        S.append(table(frows, [CW * 0.17, CW * 0.09, CW * 0.15, CW * 0.59],
-                       aligns={0: 'LEFT', 1: 'LEFT', 2: 'LEFT'}))
+        wide = any(len(row) > 4 for row in data['forward_rows'])
+        if wide:
+            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός', 'Εκτίμηση']] + data['forward_rows']
+            S.append(table(frows, [CW * 0.14, CW * 0.08, CW * 0.13, CW * 0.48, CW * 0.17],
+                           aligns={0: 'LEFT', 1: 'LEFT', 2: 'LEFT', 4: 'RIGHT'}))
+        else:
+            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός']] + data['forward_rows']
+            S.append(table(frows, [CW * 0.17, CW * 0.09, CW * 0.15, CW * 0.59],
+                           aligns={0: 'LEFT', 1: 'LEFT', 2: 'LEFT'}))
         if data.get('forward_source'):
             S.append(Paragraph(data['forward_source'], S_SRC))
+    # flow keeps the calendar with its table; no forced break before the disclosure
 
     S.append(Spacer(1, 10))
     body = data['disclosure']

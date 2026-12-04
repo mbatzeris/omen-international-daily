@@ -602,6 +602,19 @@ def nvidia_facts(payload: dict, session: date) -> list[str]:
     return out
 
 
+LATIN_TITLE = re.compile(r'[A-Za-z]{3,}')
+
+
+def untranslated_events(payload: dict) -> list[str]:
+    """Calendar titles the translation table did not cover (R6): recorded, never hidden."""
+    out = []
+    for row in payload.get('forward_rows') or []:
+        title = str(row[3]) if len(row) > 3 else ''
+        if LATIN_TITLE.search(title):
+            out.append(title)
+    return out
+
+
 def forward_block(payload: dict) -> str:
     """Today's scheduled events for the reading's third sentence, no other day."""
     issue = date.fromisoformat(payload['issue_date'])
@@ -1076,6 +1089,7 @@ def main(argv=None):
             receipt = {'status': 'review_only', 'issue': a.issue, 'session': payload['report_date'],
                        'editor_requested': [MODEL, PROVIDER, EFFORT], 'pdf_gate': 'passed',
                        'news_none_for': (audit or {}).get('news_none_for', []),
+                       'untranslated_events': untranslated_events(payload),
                        'source_payload_sha256': hashlib.sha256(frozen).hexdigest(),
                        'hashes': {p.name: sha(p) for p in sorted(draft.iterdir())}}
             (draft / 'receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')

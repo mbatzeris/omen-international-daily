@@ -54,7 +54,8 @@ class HolidayEditionTests(unittest.TestCase):
             self.assertEqual(check_pdf([str(pdf)]), 0)
             with pymupdf.open(pdf) as doc:
                 self.assertIn('ΑΡΓΙΑΗΠΑ26/11', ''.join(doc[0].get_text().split()))
-                self.assertIn('ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ 26/11', ' '.join(doc[2].get_text().split()))
+                self.assertIn('ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ 26/11',
+                              ' '.join(' '.join(page.get_text().split()) for page in doc))
                 self.assertIn('χωρίς ημερήσιο διακανονισμό 26/11',
                               ' '.join(' '.join(page.get_text().split()) for page in doc))
         payload['index_rows'][0][0] = 'ΗΠΑ · ΚΛΕΙΣΙΜΟ 26/11'
