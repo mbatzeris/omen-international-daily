@@ -677,8 +677,9 @@ class GoldAndDeclarationTests(unittest.TestCase):
         prose = self.prose(reading)
         write_daily.check_cause(prose, self.payload(), self.PACKET)
         text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
-                                            '', write_daily.news_refs(self.PACKET))
-        self.assertIn('(χωρίς δημοσιευμένη αιτία)', text['reading'])
+                                            '', write_daily.news_refs(self.PACKET),
+                                            conditions=write_daily.cause_conditions(self.payload()))
+        self.assertIn('δεν εντοπίστηκε δημοσιευμένη αιτία', text['reading'])
 
 
 class SectorStemTests(unittest.TestCase):
@@ -738,6 +739,54 @@ class RegionScopedCauseTests(unittest.TestCase):
         prose['overnight'] = 'Τα futures του Nasdaq υποχώρησαν {news:bbg-8}'
         with self.assertRaisesRegex(ValueError, 'R12'):
             write_daily.check_cause(prose, self.payload(), self.PACKET)
+
+
+class GoldConditionTests(unittest.TestCase):
+    """R17: contract-tagged rows must still create the gold / Brent conditions."""
+
+    def payload(self, gold='+2,48%', brent='−2,51%'):
+        return {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'],
+                              ['Brent (BZG27)', '92,94 (03/12)', '95,33 (02/12)', brent],
+                              ['Χρυσός (GCG27)', '3.770,90 (03/12)', '3.679,50 (02/12)', gold]]}
+
+    def prose(self, reading):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading=reading, us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+
+    def test_tagged_gold_and_brent_rows_create_their_conditions(self):
+        labels = [c['label'] for c in write_daily.cause_conditions(self.payload())]
+        self.assertIn('χρυσός ≥2%', labels)
+        self.assertIn('Brent ≥2%', labels)
+        labels = [c['label'] for c in write_daily.cause_conditions(self.payload(gold='+1,00%', brent='−1,00%'))]
+        self.assertNotIn('χρυσός ≥2%', labels)
+        self.assertNotIn('Brent ≥2%', labels)
+
+    def test_gold_without_a_cause_line_is_rejected(self):
+        packet = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 01:49',
+                             'title': 'Gold Drops With Stocks'}], 'feeds': []}
+        with self.assertRaisesRegex(ValueError, 'χρυσός ≥2%'):
+            write_daily.check_cause(self.prose('Το πετρέλαιο υποχώρησε {news:bbg-5}'), self.payload(), packet)
+
+
+class SentenceCompletionTests(unittest.TestCase):
+    """R18: the code closes a complete sentence; no split sentences or trailing commas."""
+
+    def prose(self, reading):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading=reading, us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+
+    def test_trailing_comma_before_a_code_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'complete the sentence'):
+            write_daily.check_cause(self.prose('Ο χρυσός κινήθηκε ανοδικά, {news:none}'),
+                                    {'comm_rows': []}, {'items': [], 'feeds': []})
+
+    def test_a_continuation_line_after_a_code_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'complete the sentence'):
+            write_daily.check_cause(self.prose('Οι ασφάλειες υποχώρησαν αισθητά {news:none}\n'
+                                               'παρά την ήπια άνοδο των δεικτών.'),
+                                    {'comm_rows': []}, {'items': [], 'feeds': []})
 
 
 class NumberGateTests(unittest.TestCase):

@@ -736,7 +736,7 @@ def news_refs(packet: dict) -> dict[str, str]:
 
 def brent_pct(payload: dict):
     for row in payload.get('comm_rows', []):
-        if row and row[0] == 'Brent' and row[-1]:
+        if row and str(row[0]).startswith('Brent') and row[-1]:
             match = PERCENT_CELL.search(row[-1])
             if match:
                 value = float(match.group(2).replace(',', '.'))
@@ -745,8 +745,10 @@ def brent_pct(payload: dict):
 
 
 def ten_year_bp(payload: dict):
-    for row in payload.get('rates_rows', []):
-        if row and row[0] == '10ετές' and row[-1]:
+    rows = payload.get('rates_rows') or [r for r in payload.get('comm_rows') or []
+                                         if r and str(r[0]).startswith('10ετές')]
+    for row in rows:
+        if row and str(row[0]).startswith('10ετές') and row[-1]:
             match = re.search(r'([+−-])([0-9]+) μ\.β\.', row[-1])
             if match:
                 value = float(match.group(2))
@@ -788,8 +790,8 @@ def cause_conditions(payload: dict) -> list[dict]:
         add('10ετές ≥5 μ.β.', ('10ετ', 'αποδοσ'), ('comm_para', 'reading', 'headline'),
             'των αποδόσεων')
     for row in payload.get('comm_rows') or []:
-        if row and row[0] == 'Χρυσός' and row[-1] and (gold := percent_value(row[-1])) is not None \
-                and abs(gold) >= 2:
+        if row and str(row[0]).startswith('Χρυσός') and row[-1] and \
+                (gold := percent_value(row[-1])) is not None and abs(gold) >= 2:
             add('χρυσός ≥2%', ('χρυσ',), ('comm_para', 'reading', 'headline'), 'του χρυσού')
     for row in payload.get('index_rows') or []:
         names = INDEX_CAUSE_NAMES.get((row or [''])[0])
@@ -836,8 +838,16 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
         value = prose[field]
         lines[field] = [line for text in ([value] if isinstance(value, str) else value)
                         for line in str(text).splitlines() if line.strip()]
+    for field, items in lines.items():
+        for index, line in enumerate(items):
+            if '{news:' not in line:
+                continue
+            if re.sub(r'\{news:[a-z0-9-]+\}', '', line).rstrip().endswith(','):
+                raise ValueError(f'{field}: complete the sentence before the code')
+            if index + 1 < len(items) and re.match(r'^[α-ωάέίόύήώ]', items[index + 1].strip()):
+                raise ValueError(f'{field}: complete the sentence before the code')
     missing, declared, covered = [], [], []
-    missing_fields = []
+    missing_fields, unmatched = [], []
     for condition in cause_conditions(payload):
         allowed = [line for field in condition['fields'] for line in lines.get(field, [])]
         hit = [line for line in allowed if any(name in fold(line) for name in condition['names'])]
@@ -851,6 +861,13 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
             continue
         missing.append(condition['label'])
         missing_fields.extend(condition['fields'])
+    conditions = cause_conditions(payload)
+    stray = [line for line in lines['reading'] + lines['overnight']
+             + [l for p in prose['us_paras'] for l in p.splitlines()]
+             + prose['eu_para'].splitlines() + prose['comm_para'].splitlines()
+             if '{news:none}' in line and not any(
+                 any(name in fold(line) for name in c['names']) for c in conditions)]
+    unmatched = list(dict.fromkeys(stray))
     if missing:
         where = ', '.join(dict.fromkeys(missing_fields))
         raise ValueError('Π9: cause required for ' + ' και '.join(missing) + '; add a line with the '
@@ -871,6 +888,7 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
         raise ValueError('Π9: the reading declares an empty source check while the news block has items')
     if audit is not None:
         audit['news_none_for'] = declared
+        audit['news_none_unmatched'] = unmatched
         audit['conditions'] = [c['label'] for c in cause_conditions(payload)]
         audit['covered'] = covered
 
@@ -1005,8 +1023,6 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
                 if matched:
                     declared.extend(matched)
-                else:
-                    text_line += ' (χωρίς δημοσιευμένη αιτία)'
                 lines.append(text_line)
             elif (cited := inline_news(line, tags, field)) is not None:
                 lines.append(cited)
