@@ -368,6 +368,26 @@ class NewsCauseGateTests(unittest.TestCase):
     def test_moves_below_the_thresholds_need_no_cause(self):
         write_daily.check_cause(self.prose(), self.payload('+1,20%', '+3 μ.β.'), self.PACKET)
 
+    def test_inline_greek_cause_renders_short_attribution(self):
+        reading = 'Το Brent ανέβηκε μετά τις επιθέσεις κοντά στα Στενά του Ορμούζ {news:rigzone-1}'
+        write_daily.check_cause(self.prose(reading), self.payload(), self.PACKET)
+        text = write_daily.render_editorial(self.prose(reading), self.MOVES, '', write_daily.news_refs(self.PACKET))
+        self.assertEqual(text['reading'],
+                         'Το Brent ανέβηκε μετά τις επιθέσεις κοντά στα Στενά του Ορμούζ (Rigzone, 01/12 23:07).')
+
+    def test_inline_unknown_news_code_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'unknown news reference'):
+            write_daily.render_editorial(self.prose('Αιτία από αλλού {news:cnbc-9}'), self.MOVES, '',
+                                         write_daily.news_refs(self.PACKET))
+
+    def test_inline_cause_still_cannot_type_numbers(self):
+        with self.assertRaisesRegex(ValueError, 'standalone reference'):
+            write_daily.render_editorial(self.prose('Το Brent ανέβηκε 5% λόγω Ορμούζ {news:rigzone-1}'),
+                                         self.MOVES, '', write_daily.news_refs(self.PACKET))
+
+    def test_defensive_grouping_is_allowed_wording(self):
+        self.assertTrue(write_daily.qualitative('Οι αμυντικοί κλάδοι οδήγησαν την αγορά', 'us_paras'))
+
     def test_empty_packet_never_invents_a_news_sentence(self):
         refs = write_daily.news_refs({'items': [], 'feeds': []})
         self.assertEqual(set(refs), {'{news:none}'})
