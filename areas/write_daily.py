@@ -1153,8 +1153,8 @@ def main(argv=None):
             elapsed = time.monotonic() - started
             if elapsed > 420:
                 raise ValueError(f'editor exceeded 420 s before the correction ({elapsed:.0f} s)')
-            target = sorted({m for m in re.findall(r'\b([a-z_]+):', str(correction))
-                             if m in (*TEXT_FIELDS, 'us_paras')})
+            target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
+                             if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
             if target:
                 fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
                        f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
