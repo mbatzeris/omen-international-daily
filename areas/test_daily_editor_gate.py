@@ -430,3 +430,44 @@ class InlineMarketCodeTests(unittest.TestCase):
     def test_standalone_code_still_renders_the_full_clause(self):
         text = self.render(self.prose('{market:us-spx}'))
         self.assertEqual(text['reading'], 'Ο S&P 500 ενισχύθηκε κατά 0,81%.')
+
+
+class SectorNvidiaEconCodeTests(unittest.TestCase):
+    def payload(self, caption_day='03/12'):
+        return {'report_date': '2026-12-03', 'cash_dates': {'us': '2026-12-03', 'eu': '2026-12-03'},
+                'sectors_us': [['Technology', 2.28], ['Health Care', -1.37]],
+                'sector_us_caption': f'Κλάδοι S&P 500 — μεταβολή ημέρας {caption_day}',
+                'hero': {'third_label': 'NVIDIA', 'third_value': '−3,16%'},
+                'econ': [['ΗΠΑ · 01/12', '', '', '', '', ''],
+                         ['Θέσεις εργασίας JOLTS', 'Οκτ. 2026', '7,53', '7,44', '7,74', 'εκατ.']]}
+
+    def test_sector_codes_exist_only_for_the_captioned_session(self):
+        codes = write_daily.sector_moves(self.payload())
+        self.assertIn('{market:sec-us-health-care}', codes)
+        self.assertIn('υγεία', codes['{market:sec-us-health-care}'])
+        self.assertEqual(write_daily.sector_moves(self.payload('02/12')), {})
+
+    def test_econ_code_renders_actual_against_consensus(self):
+        prose = {field: 'Περιγραφή.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='{econ:jolts}', us_paras=['Πρώτη.', 'Δεύτερη.'])
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'},
+                                            '', econ=write_daily.econ_moves(self.payload()))
+        self.assertEqual(text['reading'], '7,74 εκατ. έναντι εκτίμησης 7,44 (προηγ. 7,53).')
+
+    def test_unknown_econ_code_is_rejected(self):
+        prose = {field: 'Περιγραφή.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='{econ:gdp}',
+                     us_paras=['Πρώτη.', 'Δεύτερη.'])
+        with self.assertRaisesRegex(ValueError, 'unknown econ reference'):
+            write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'},
+                                         '', econ={})
+
+    def test_nvidia_inline_code_uses_the_hero_value(self):
+        prose = {field: 'Περιγραφή.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Η Nvidia {market:us-nvda} υποχώρησε μετά την ακρόαση.',
+                     us_paras=['Πρώτη.', 'Δεύτερη.'])
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'},
+                                            '', shorts={'{market:us-nvda}': '−3,16%'})
+        self.assertEqual(text['reading'], 'Η Nvidia (−3,16%) υποχώρησε μετά την ακρόαση.')
