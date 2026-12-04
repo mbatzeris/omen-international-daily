@@ -22,6 +22,7 @@ BLS_JOLTS = 'https://api.bls.gov/publicAPI/v1/timeseries/data/JTS000000000000000
 BLS_SCHEDULE = 'https://www.bls.gov/schedule/news_release/empsit.htm'
 FED_CALENDAR = 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'
 PRN_SEARCH = 'https://www.prnewswire.com/search/news/?keyword=ISM+Manufacturing+PMI&pagesize=50'
+PRN_ADP_SEARCH = 'https://www.prnewswire.com/search/news/?keyword=ADP+National+Employment+Report&pagesize=50'
 FF_FEED = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
 ATHENS = __import__('zoneinfo').ZoneInfo('Europe/Athens')
 GR_MONTHS = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'April': 'Απρ.', 'May': 'Μάι.',
@@ -153,6 +154,37 @@ def first_ism_article() -> str:
     if not links:
         raise ValueError('ISM release link not found on PR Newswire')
     return links[0]
+
+
+def parse_adp(text: str, period_name: str = '') -> dict:
+    """Actual, revised prior and period from an ADP National Employment Report release."""
+    actual = re.search(r'increased by ([\d,]+) jobs in (\w+)', text)
+    revised = re.search(r'was revised from ([\d,]+) to ([\d,]+)', text)
+    if not actual:
+        raise ValueError('ADP release: jobs figure not found')
+    month = actual.group(2)
+    periods = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'April': 'Απρ.', 'May': 'Μάι.',
+               'June': 'Ιούν.', 'July': 'Ιούλ.', 'August': 'Αύγ.', 'September': 'Σεπ.', 'October': 'Οκτ.',
+               'November': 'Νοέ.', 'December': 'Δεκ.'}
+    return {'actual': int(actual.group(1).replace(',', '')),
+            'prior': int(revised.group(2).replace(',', '')) if revised else None,
+            'period': f'{periods.get(month, month)} {period_name}' if period_name else periods.get(month, month)}
+
+
+def adp_row(events: list[dict], session: date) -> dict:
+    if not has_release(events, session, 'ADP'):
+        raise ValueError('no ADP release on the covered session')
+    html = fetch(PRN_ADP_SEARCH)
+    links = re.findall(r'href="(/news-releases/adp-national-employment-report-private-sector-employment-increased-by-[^"]+\.html)"', html)
+    if not links:
+        raise ValueError('ADP release link not found on PR Newswire')
+    url = 'https://www.prnewswire.com' + links[0]
+    parsed = parse_adp(plain(fetch(url)), str(session.year))
+    cons = (ff_quote(events, session, 'ADP', 'forecast') or '—').replace('K', '').replace('%', '').strip('~ ')
+    return {'name': 'ADP απασχόληση', 'period': parsed['period'],
+            'prior': greek_cell(parsed['prior'], 'χιλ.') if parsed['prior'] is not None else '—',
+            'cons': greek_cell(cons, 'χιλ.'), 'actual': greek_cell(parsed['actual'], 'χιλ.'),
+            'unit': 'χιλ.', 'source': {'publisher': 'ADP · PR Newswire', 'url': url}}
 
 
 def hicp_rows(events: list[dict], bundle: Path, session: date) -> tuple[dict, dict]:
@@ -353,6 +385,10 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001
             print('ism skipped:', str(exc)[:120])
         try:
+            us_rows.append(adp_row(events, session))
+        except Exception as exc:  # noqa: BLE001
+            print('adp skipped:', str(exc)[:120])
+        try:
             eu_rows.extend(hicp_rows(events, bundle, session))
         except Exception as exc:  # noqa: BLE001
             print('hicp skipped:', str(exc)[:120])
@@ -410,7 +446,7 @@ def main(argv=None) -> int:
         if us_rows:
             us_day = next((e['date'] for e in events
                            if e['date'] == session.isoformat()
-                           and ('JOLTS' in e['name'] or 'ISM' in e['name'])), None)
+                           and ('JOLTS' in e['name'] or 'ISM' in e['name'] or 'ADP' in e['name'])), None)
             label = f"ΗΠΑ · {date.fromisoformat(us_day):%d/%m}" if us_day else f'ΗΠΑ · {session:%d/%m}'
             groups.append({'label': label, 'rows': us_rows})
         if eu_rows:

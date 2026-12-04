@@ -52,3 +52,20 @@ class ExtrasTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AdpRowTests(unittest.TestCase):
+    SAMPLE = ('Private-sector employment increased by 76,000 jobs in November, according to the ADP National '
+              'Employment Report. The October total number of jobs added was revised from 86,000 to 67,000.')
+
+    def test_parse_reads_actual_prior_and_period(self):
+        parsed = daily_extras.parse_adp(self.SAMPLE, '2026')
+        self.assertEqual(parsed['actual'], 76000)
+        self.assertEqual(parsed['prior'], 67000)
+        self.assertEqual(parsed['period'], 'Νοέ. 2026')
+
+    def test_adp_row_absent_when_the_source_is_missing(self):
+        events = [event(date(2026, 12, 3), 15, 'USD', 'Low', 'ADP Non-Farm Employment Change')]
+        with patch.object(daily_extras, 'has_release', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'no ADP release'):
+                daily_extras.adp_row(events, date(2026, 12, 3))
