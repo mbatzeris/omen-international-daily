@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-04 — Round 3 (review)
+- Region-scoped Π9 (US vs EU fields), overnight cause in the reading, one aggregated declaration per
+  paragraph, number gate (≥2 US codes, ≥1 EU), field-targeted corrections with per-call timing and a
+  420 s stop. Tests 182 OK. R16 edition: 3 pages 99/96/86, 217.7 s, CHECK OK — review/2026-12-04-r3/.
+
 ## 2026-12-04 — Round 2 (review)
 - Π9 per move (Brent/10Y/gold/indices/Nvidia/sectors/futures/Asia) with visible declarations; overnight
   codes with quote times; free Greek headline with 1–2 codes; Greek calendar with forecasts; 3-page flow

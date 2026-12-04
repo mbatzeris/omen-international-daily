@@ -130,3 +130,11 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 - Calendar translated to Greek with an estimate column; unknown events stay English and are recorded.
 - Layout flows (KeepTogether) targeting 3 pages; gate accepts 3–4 pages and fails an intermediate page
   below 50% fill.
+
+2026-12-04 Round 3 (branch ermis-analyst-upgrade, PR #1):
+- Π9 conditions carry the fields their region allows; declarations count per line, not per paragraph.
+- The reading must carry the top-ranked overnight move with a real news code when the packet has items.
+- Renderers merge same-paragraph declarations into one sentence; the receipt keeps the per-condition list.
+- Number gate: ≥2 market codes in us_paras, ≥1 in eu_para, Nvidia always with us-nvda.
+- Corrections target only the failed fields and must keep existing cause lines; total editor time above
+  420 s aborts the edition.
