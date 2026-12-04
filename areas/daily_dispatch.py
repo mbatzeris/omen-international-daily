@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 ATHENS = ZoneInfo('Europe/Athens')
-EDITOR = ['deepseek-v4.1-flash', 'opencode-go', 'medium']
+EDITOR = ['deepseek-v4.1-flash', 'opencode-go', 'max']
 RECEIPT = 'release-receipt.json'
 
 

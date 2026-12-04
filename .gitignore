@@ -2,3 +2,7 @@
 .venv-daily/
 __pycache__/
 work/cache/
+outputs/
+work/
+.pytest_cache/
+*.pyc
