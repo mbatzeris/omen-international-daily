@@ -1162,7 +1162,9 @@ def main(argv=None):
             else:
                 fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
                        f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
-            raw = call_astra(prompt + fix)
+            first_raw, correction_text = raw, fix
+            prompt = prompt + fix
+            raw = call_astra(prompt)
             calls.append(round(time.monotonic() - started, 1))
             if time.monotonic() - started > 420:
                 raise ValueError(f'editor exceeded 420 s after the correction '
@@ -1197,6 +1199,9 @@ def main(argv=None):
                             encoding='utf-8')
             (draft / 'editor-prompt.txt').write_text(prompt, encoding='utf-8')
             (draft / 'editor-response.txt').write_text(raw, encoding='utf-8')
+            if 'first_raw' in locals():
+                (draft / 'editor-attempt1.txt').write_text(first_raw, encoding='utf-8')
+                (draft / 'editor-correction.txt').write_text(correction_text, encoding='utf-8')
             subprocess.run([PDF_PY, str(ROOT / 'areas' / 'build_omen_daily.py'),
                             '--date', a.issue, '--data', str(data), '--out', str(pdf)], check=True)
             subprocess.run([PDF_PY, str(ROOT / 'areas' / 'check_pdf.py'), str(pdf)], check=True)
