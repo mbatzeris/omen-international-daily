@@ -840,3 +840,25 @@ class NumberGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'us-nvda'):
             write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False), moves, '', payload, news,
                                          {'items': [], 'feeds': []})
+
+
+class InlineAttributionTests(unittest.TestCase):
+    """R19: each source sits next to the claim it supports, not all at the end of the sentence."""
+
+    PACKET = {'items': [{'id': 'bbg-8', 'feed': 'Bloomberg Markets', 'athens': '04/12 00:25',
+                         'title': 'Stocks Slide as OpenAI Report Revives Payoff Fears'},
+                        {'id': 'rigzone-9', 'feed': 'Rigzone', 'athens': '03/12 23:37',
+                         'title': 'Oil Falls as Traders Take Profits'}],
+              'feeds': []}
+
+    def test_two_claims_keep_their_own_sources(self):
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Ο Kospi υποχώρησε {news:bbg-8}, ενώ το Brent πιέστηκε {news:rigzone-9}.',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Σταθερή εικόνα.', comm_head='Εμπορεύματα', comm_para='Η εικόνα.',
+                     overnight='Χωρίς κινήσεις.')
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs(self.PACKET))
+        self.assertEqual(text['reading'],
+                         'Ο Kospi υποχώρησε (Bloomberg Markets, 04/12 00:25), ενώ το Brent πιέστηκε '
+                         '(Rigzone, 03/12 23:37).')

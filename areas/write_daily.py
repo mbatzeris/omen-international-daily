@@ -131,8 +131,10 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   Για κάθε μία γράψε γραμμή που ονομάζει το μέσο και κλείνει με κωδικό {news:<id>}. Αν το NEWS block δεν
   έχει σχετική είδηση, κλείσε την ίδια γραμμή με {news:none} — αποδίδεται «(χωρίς δημοσιευμένη αιτία)».
   Μην αφήσεις κλάδο ≥1,5% ή χρυσό ≥2% χωρίς τέτοια γραμμή· ο έλεγχος απορρίπτει την απάντηση.
-- Αιτία κίνησης (Π9): γράψε την αιτία στα ελληνικά, με δικά σου λόγια, και κλείσε την πρόταση με
-  τον κωδικό {news:<id>} της είδησης από το NEWS block που την τεκμηριώνει, μέσα στην ίδια γραμμή.
+- Αιτία κίνησης (Π9): γράψε την αιτία στα ελληνικά, με δικά σου λόγια, και βάλε τον κωδικό
+  {news:<id>} της είδησης **αμέσως μετά τον ισχυρισμό που τεκμηριώνει** — ένας ισχυρισμός, ένας
+  κωδικός, πριν από το κόμμα ή την τελεία. Αν μια πρόταση έχει δύο αιτίες, κάθε μία παίρνει τον δικό
+  της κωδικό στη θέση της.
   Παράδειγμα: «Η Nvidia υποχώρησε μετά τις δηλώσεις βουλευτών για την ακρόαση του Huang {news:cnbc-2}».
   Ο κωδικός αποδίδεται ως «(CNBC Markets, 02/12 22:10)». Η πρόταση λέει μόνο ό,τι λέει ο τίτλος ή η
   περίληψη της είδησης· μην προσθέτεις λεπτομέρειες. Εναλλακτικά, ο κωδικός μόνος του σε γραμμή
@@ -980,17 +982,20 @@ def news_tags(news: dict[str, str]) -> dict[str, str]:
 
 
 def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
-    """A Greek sentence carrying {news:<id>} codes: free text is guarded, each code becomes its source."""
+    """A Greek sentence carrying {news:<id>} codes: each source is bound to the claim it follows (R19)."""
     codes = re.findall(r'\{news:[a-z0-9-]+\}', line)
     if not codes or line.strip() in tags:
         return None
     unknown = [c for c in codes if c not in tags and c != '{news:none}']
     if unknown:
         raise ValueError(f'{field}: unknown news reference {unknown}')
-    text = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
-    attribution = ''.join(tags.get(code, '') if code != '{news:none}'
-                          else ' (χωρίς δημοσιευμένη αιτία)' for code in dict.fromkeys(codes))
-    return f'{text}{attribution}.'
+    qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
+    parts = NEWS_CODE.split(line)
+    out = parts[0]
+    for code, tail in zip(codes, parts[1:]):
+        out += (tags.get(code, '') if code != '{news:none}' else '') + tail
+    out = re.sub(r'\s{2,}', ' ', out).strip()
+    return out if out.endswith('.') else out + '.'
 
 
 ECON_CODE = re.compile(r'\{econ:[a-z0-9-]+\}')
@@ -1031,7 +1036,8 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(news[line])
             elif line == '{event}' and event:
                 lines.append(event)
-            elif '{news:none}' in line and line.strip() != '{news:none}':
+            elif ('{news:none}' in line and line.strip() != '{news:none}'
+                  and not re.search(r'\{news:(?!none\})', line)):
                 matched = [c['declaration'] for c in (conditions or [])
                            if field in c['fields'] and any(n in fold(line) for n in c['names'])]
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
