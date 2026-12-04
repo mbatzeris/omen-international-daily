@@ -1,0 +1,4 @@
+.venv/
+.venv-daily/
+__pycache__/
+work/cache/

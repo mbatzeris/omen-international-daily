@@ -1,0 +1,373 @@
+"""Offline editorial regressions; all candidate writes use a temporary copy."""
+import hashlib
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import NamedTuple
+from unittest.mock import patch
+
+import write_daily
+
+ISSUE = '2026-11-25'
+SOURCE = Path(__file__).resolve().parents[1] / 'outputs' / ISSUE / f'daily-{ISSUE}.json'
+HEADLINE = '{market:us-spx} — μεικτή εικόνα στη Wall Street'
+
+
+class EditorResult(NamedTuple):
+    status: int
+    stdout: str
+    stderr: str
+    prompt: str
+    candidate: dict | None = None
+
+
+class DailyEditorGateTests(unittest.TestCase):
+    def setUp(self):
+        self.raw_payload = SOURCE.read_bytes()
+        self.payload = json.loads(self.raw_payload)
+        self.draft = dict(
+            headline=HEADLINE, reading='Οι δείκτες δεν κινήθηκαν μαζί.',
+            us_head='Απώλειες για την τεχνολογία',
+            us_paras=['Ο Nasdaq υποχώρησε.', 'Ο Dow ενισχύθηκε.'],
+            eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Υποχώρησαν οι κύριοι δείκτες.',
+            comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.',
+        )
+
+    def test_unsupported_absence_of_news_is_not_an_editorial_fallback(self):
+        for phrase in ('Δεν προκύπτει συγκεκριμένη είδηση.', 'Η κίνηση έγινε χωρίς συγκεκριμένη είδηση.'):
+            with self.subTest(phrase=phrase):
+                result = self.run_editor({'reading': phrase})
+                self.assertEqual(result.status, 1)
+                self.assertIn('news review', result.stderr)
+
+    def test_attribution_dodge_wording_is_rejected_before_render(self):
+        for phrase in ('Η υποχώρηση δεν αποδίδεται σε συγκεκριμένο καταλύτη.',
+                       'Η άνοδος δεν ενεργοποιείται από κάποια ανακοίνωση.'):
+            with self.subTest(phrase=phrase):
+                result = self.run_editor({'reading': phrase})
+                self.assertEqual(result.status, 1)
+                self.assertIn('attribution-dodge', result.stderr)
+
+    def test_contribution_wording_without_weights_is_rejected(self):
+        for phrase in ('Η βιομηχανία συνέβαλε περισσότερο στην άνοδο.',
+                       'Η συμβολή της τεχνολογίας ήταν καθοριστική.'):
+            with self.subTest(phrase=phrase):
+                result = self.run_editor({'reading': phrase})
+                self.assertEqual(result.status, 1)
+                self.assertIn('κέρδισε', result.stderr)
+
+    def test_strict_release_editorial_replay_checks_candidate_against_frozen_facts(self):
+        result = self.run_editor(dry=False)
+        candidate = result.candidate
+        assert candidate is not None
+        raw = json.dumps(self.draft)
+        write_daily.check_release_editorial(raw, self.payload, candidate)
+        for changed in (dict(candidate, headline='Αλλαγμένος τίτλος'), dict(candidate, watch=[])):
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                write_daily.check_release_editorial(raw, self.payload, changed)
+
+    def test_pdf_gate_still_rejects_forbidden_prose_with_a_valid_headline(self):
+        result = self.run_editor({'eu_para': 'Αγοράστε τον δείκτη.'}, dry=False)
+        self.assertEqual(result.status, 1)
+        self.assertIn('REVIEW FAILED', result.stderr)
+
+    def run_editor(self, changes=None, *, dry=True, inputs=None, use_changed_payload=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ISSUE
+            folder.mkdir()
+            frozen = folder / SOURCE.name
+            initial = json.dumps(self.payload).encode() if use_changed_payload else self.raw_payload
+            frozen.write_bytes(initial)
+            if inputs is not None:
+                (folder / 'inputs.json').write_text(json.dumps(inputs), encoding='utf-8')
+            stdout, stderr = io.StringIO(), io.StringIO()
+            args = ['--issue', ISSUE] + (['--dry'] if dry else [])
+            model = json.dumps(self.draft | (changes or {}), ensure_ascii=False)
+            with (patch.object(write_daily, 'OUT', Path(tmp)),
+                  patch.object(write_daily, 'call_astra', return_value=model) as astra,
+                  redirect_stdout(stdout), redirect_stderr(stderr)):
+                result = write_daily.main(args)
+            self.assertEqual(frozen.read_bytes(), initial)
+            self.assertFalse((folder / f'omen-daily-{ISSUE}.pdf').exists())
+            candidate = folder / 'editor-review'
+            if not dry and result == 0:
+                receipt = json.loads((candidate / 'receipt.json').read_text())
+                self.assertEqual(receipt['status'], 'review_only')
+                self.assertEqual(receipt['editor_requested'], ['deepseek-v4.1-flash', 'opencode-go', 'medium'])
+                self.assertEqual(receipt['source_payload_sha256'], hashlib.sha256(initial).hexdigest())
+                self.assertEqual(receipt['pdf_gate'], 'passed')
+                self.assertTrue((candidate / f'omen-daily-{ISSUE}.pdf').is_file())
+                for name, digest in receipt['hashes'].items():
+                    self.assertEqual(hashlib.sha256((candidate / name).read_bytes()).hexdigest(), digest)
+                rendered = json.loads((candidate / SOURCE.name).read_text())
+            else:
+                self.assertFalse(candidate.exists())
+                rendered = None
+            return EditorResult(result, stdout.getvalue(), stderr.getvalue(), astra.call_args.args[0], rendered)
+
+    def test_headline_without_measurement_is_rejected_even_with_an_index_name(self):
+        result = self.run_editor(
+            {'headline': 'Ο S&P 500 έκλεισε χαμηλότερα με μεικτή εικόνα στη Wall Street'})
+        self.assertEqual(result.status, 1)
+        self.assertIn('headline', result.stderr)
+
+    def test_single_dated_market_reference_renders_to_real_review_pdf(self):
+        result = self.run_editor(dry=False)
+        self.assertEqual(result.status, 0, result.stderr)
+        candidate = result.candidate
+        assert candidate is not None
+        self.assertEqual(candidate['headline'], 'Ο S&P 500 υποχώρησε κατά 0,50% — μεικτή εικόνα στη Wall Street')
+        self.assertEqual(candidate['watch'], self.payload['watch'])
+        self.assertIn('{market:us-spx}', result.prompt)
+
+    def test_body_references_render_direction_and_preserve_numbered_index_names(self):
+        result = self.run_editor({'us_paras': [
+            '{market:us-dow}\nΟ S&P 500 κινήθηκε χαμηλότερα.', 'Η εικόνα δεν ήταν ενιαία.']})
+        self.assertEqual(result.status, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['us_paras'][0],
+                         'Ο Dow Jones ενισχύθηκε κατά 0,85%. Ο S&P 500 κινήθηκε χαμηλότερα.')
+
+    def test_raw_numbers_cannot_reuse_a_known_magnitude_for_wrong_sign_or_instrument(self):
+        for claim in ('Ο S&P 500 ενισχύθηκε κατά +0,50%.', 'Ο Dow Jones υποχώρησε κατά 1,48%.',
+                      'Ο S&P 500 έκλεισε στις 90,6 μονάδες.', 'Η κίνηση καταγράφηκε στις 25/11.'):
+            with self.subTest(claim=claim):
+                result = self.run_editor({'reading': claim}, dry=False)
+                self.assertEqual(result.status, 1)
+                self.assertIn('reading', result.stderr)
+
+    def test_facts_cannot_be_relabelled_wrapped_or_moved_to_another_section(self):
+        for field, text in (('reading', 'Ο Dow έχασε {market:us-spx}.'),
+                            ('eu_para', '{market:us-dow}'),
+                            ('reading', '{market:asia-kospi}')):
+            with self.subTest(field=field, text=text):
+                result = self.run_editor({field: text})
+                self.assertEqual(result.status, 1)
+                self.assertIn(field, result.stderr)
+
+    def test_stale_index_group_cannot_supply_headline(self):
+        self.payload['index_rows'][0][0] = 'ΗΠΑ · ΚΛΕΙΣΙΜΟ 23/11'
+        result = self.run_editor(use_changed_payload=True)
+        self.assertEqual(result.status, 1)
+        self.assertNotIn('{market:us-spx}:', result.prompt)
+
+    def test_headline_checks_rendered_length_and_exactly_one_market_claim(self):
+        for text in ('{market:us-spx} — Τριγμοί',
+                     f'{HEADLINE}, αλλά οι δείκτες της Ευρώπης έκλεισαν επίσης χαμηλότερα',
+                     f'{HEADLINE} και πτώση 0,85%', f'{HEADLINE} και {{market:us-dow}}',
+                     '{market:us-spx} — πτώση δύο τοις εκατό στον Dow'):
+            with self.subTest(text=text):
+                result = self.run_editor({'headline': text})
+                self.assertEqual(result.status, 1)
+                self.assertIn('headline', result.stderr)
+
+    def test_false_intraday_low_is_not_editorial_evidence(self):
+        result = self.run_editor({'reading': 'Ο δείκτης σημείωσε χαμηλό συνεδρίασης.'}, dry=False)
+        self.assertEqual(result.status, 1)
+        self.assertIn('reading', result.stderr)
+        self.assertNotIn('7.138,93', result.prompt)
+
+    def test_dated_event_is_attributed_and_heading_overrides_never_enter_prompt(self):
+        inputs = dict(event='Η εταιρεία δημοσίευσε τα αποτελέσματά της', event_source='Reuters, 24/11/2026',
+                      us_head='UNSOURCED US HEADING', eu_head='UNSOURCED EU HEADING',
+                      comm_head='UNSOURCED COMMODITIES HEADING')
+        result = self.run_editor({'reading': '{event}\nΟι δείκτες δεν κινήθηκαν μαζί.'}, inputs=inputs)
+        self.assertEqual(result.status, 0, result.stderr)
+        self.assertIn('Reuters (24/11/2026)', result.prompt)
+        self.assertNotIn('UNSOURCED', result.prompt)
+        self.assertIn('Σύμφωνα με Reuters (24/11/2026):', json.loads(result.stdout)['reading'])
+
+    def test_undated_stale_or_invalid_event_is_not_evidence(self):
+        for source in ('', 'Reuters', 'Reuters, 25/11/2026', 'Reuters, 31/11/2026', '24/11/2026'):
+            with self.subTest(source=source):
+                inputs = dict(event='ΜΗ ΤΕΚΜΗΡΙΩΜΕΝΟ ΓΕΓΟΝΟΣ', event_source=source)
+                result = self.run_editor(inputs=inputs)
+                self.assertEqual(result.status, 0, result.stderr)
+                self.assertNotIn(inputs['event'], result.prompt)
+                self.assertEqual(self.run_editor({'reading': '{event}'}, inputs=inputs).status, 1)
+
+    def test_dated_event_cannot_supply_unbound_numbers_or_lows(self):
+        for event in ('Η εταιρεία ανακοίνωσε κέρδη 42 εκατ. ευρώ', 'Η μετοχή βρέθηκε στο χαμηλό ημέρας'):
+            with self.subTest(event=event):
+                inputs = dict(event=event, event_source='Reuters, 2026-11-24')
+                result = self.run_editor({'reading': '{event}'}, inputs=inputs)
+                self.assertEqual(result.status, 1)
+                self.assertNotIn(event, result.prompt)
+
+
+HOLIDAY = '2026-11-27'
+
+
+def holiday_payload() -> dict:
+    """Venue-dated packet: column labels read only 'Κλείσιμο', yet the table is populated."""
+    return {
+        'issue_date': HOLIDAY, 'report_date': '2026-11-25',
+        'cash_dates': {'us': '2026-11-25', 'eu': '2026-11-26'},
+        'hero': {'third_value': '−3,91%', 'third_label': 'NVIDIA'},
+        'watch': [['Nvidia:', ' κλείσιμο 149,30 $· χαμηλό συνεδρίασης 141,17 $.'],
+                  ['S&P 500:', ' κλείσιμο 7.182,78 μονάδες· χαμηλό συνεδρίασης 6.970,11 μονάδες.']],
+        'index_rows': [
+            ['ΗΠΑ · ΤΕΛ. ΚΛΕΙΣΙΜΟ 25/11', '', '', ''],
+            ['S&P 500', '7.182,78', '−0,25%', '—'],
+            ['Nasdaq Composite', '23.585,80', '−0,62%', '—'],
+            ['Dow Jones', '50.182,95', '+0,33%', '—'],
+            ['VIX', '28,29', '+7,32%', '—'],
+            ['ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ 26/11', '', '', ''],
+            ['Euro STOXX 50', '6.014,74', '+2,04%', '+3,86%'],
+            ['DAX', '25.215,52', '+2,08%', '—'],
+            ['CAC 40', '8.108,74', '+1,61%', '—'],
+            ['FTSE 100', '10.609,30', '+1,75%', '—'],
+        ],
+        'sectors_us': [['Materials', 2.07], ['Energy', 0.74], ['Technology', -0.83]],
+        'sector_us_caption': 'Κλάδοι S&P 500 — μεταβολή ημέρας 25/11',
+        'spx_day_low': {'value': 6970.11, 'prior_close': 7200.78,
+                        'pct': (6970.11 / 7200.78 - 1) * 100},
+        'comm_close_label': 'Κλείσιμο', 'comm_prev_label': 'Προηγ.',
+        'comm_rows': [
+            ['ΠΕΤΡΕΛΑΙΟ · ΣΥΜΒΟΛΑΙΑ ($/ΒΑΡΕΛΙ)', '', '', ''],
+            ['Brent (BZF27)', '94,61 (25/11)', '91,40 (24/11)', '+3,51%'],
+            ['WTI (CLF27)', '83,68 (25/11)', '82,05 (24/11)', '+1,99%'],
+            ['ΠΟΛΥΤΙΜΑ ΜΕΤΑΛΛΑ ($/ΟΥΓΓΙΑ)', '', '', ''],
+            ['Χρυσός (GCG27)', '3.564,60 (25/11)', '3.591,10 (24/11)', '−0,74%'],
+            ['Ασήμι (SIH27)', '40,54 (25/11)', '41,25 (24/11)', '−1,73%'],
+            ['ΣΥΝΑΛΛΑΓΜΑ', '', '', ''],
+            ['EUR/USD', '1,0970 (26/11)', '1,0962 (25/11)', '+0,07%'],
+            ['USD/JPY', '159,21 (26/11)', '159,26 (25/11)', '−0,03%'],
+            ['ΑΠΟΔΟΣΕΙΣ ΑΜΕΡΙΚΑΝΟΥ ΔΗΜΟΣΙΟΥ', '', '', ''],
+            ['2ετές', '4,63% (24/11)', '4,63% (23/11)', '0 μ.β.'],
+            ['10ετές', '4,91% (24/11)', '4,92% (23/11)', '−1 μ.β.'],
+            ['30ετές', '5,30% (24/11)', '5,29% (23/11)', '+1 μ.β.'],
+        ],
+    }
+
+
+class HolidayCommodityGateTests(unittest.TestCase):
+    """2026-11-27 regression: the commodities section denied a table that was in the pack."""
+
+    def setUp(self):
+        self.payload = holiday_payload()
+        self.moves = write_daily.market_moves(self.payload)
+        self.draft = dict(
+            headline=HEADLINE,
+            reading='Η συνεδρίαση δεν ήταν ενιαία.\n{market:us-spx-low}\nΟι κλάδοι κινήθηκαν μεικτά.',
+            us_head='Μεικτή εικόνα', us_paras=['Ο Dow ενισχύθηκε.', 'Ο Nasdaq υποχώρησε.'],
+            eu_head='Άνοδος στην Ευρώπη', eu_para='Οι δείκτες ενισχύθηκαν.',
+            comm_head='Άνοδος στο πετρέλαιο',
+            comm_para='Η ενότητα κινήθηκε μεικτά.\n{market:comm-brent}')
+
+    def decode(self, **changes):
+        prose = dict(self.draft, **changes)
+        return write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False), self.moves, '', self.payload)
+
+    def test_holiday_label_still_feeds_brent_and_wti_to_the_editor_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / HOLIDAY
+            folder.mkdir()
+            (folder / f'daily-{HOLIDAY}.json').write_text(json.dumps(self.payload, ensure_ascii=False),
+                                                          encoding='utf-8')
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (patch.object(write_daily, 'OUT', Path(tmp)),
+                  patch.object(write_daily, 'call_astra', return_value=json.dumps(self.draft)) as astra,
+                  redirect_stdout(stdout), redirect_stderr(stderr)):
+                status = write_daily.main(['--issue', HOLIDAY, '--dry'])
+        self.assertEqual(status, 0, stderr.getvalue())
+        prompt = astra.call_args.args[0]
+        self.assertIn('Brent (BZF27): κλείσιμο 94,61', prompt)
+        self.assertIn('ημέρα +3,51%', prompt)
+        self.assertIn('WTI (CLF27)', prompt)
+        self.assertIn('{market:comm-brent}: Το Brent έκλεισε στα 94,61 $ (+3,51%)', prompt)
+        self.assertIn('Technology (κλάδος S&P 500): ημέρα −0,83%', prompt)
+        self.assertIn('Nvidia: κλείσιμο 149,30', prompt)
+        self.assertIn('{market:us-spx-low}: Ο S&P 500 σημείωσε χαμηλό ημέρας', prompt)
+        labelled = dict(self.payload, comm_close_label='Κλείσιμο 24/11', comm_prev_label='Προηγ. 23/11')
+        self.assertIn('Brent (BZF27)', write_daily.facts_from(labelled, write_daily.market_moves(labelled)))
+
+    def test_commodity_absence_claim_is_rejected_when_rows_exist(self):
+        for field, text in (('comm_head', 'Εμπορεύματα: χωρίς στοιχεία τιμών στο πακέτο'),
+                            ('comm_para', 'Το πακέτο δεν περιέχει τιμές ή μεταβολές για πετρέλαιο.')):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, 'missing data'):
+                    self.decode(**{field: text})
+
+    def test_day_low_is_mandatory_in_the_reading_above_two_percent(self):
+        with self.assertRaisesRegex(ValueError, 'Π3'):
+            self.decode(reading='Η συνεδρίαση δεν ήταν ενιαία.')
+        rendered = self.decode()['reading']
+        self.assertIn('6.970,11', rendered)
+        self.assertIn('3,20%', rendered)
+
+    def test_signless_or_contradictory_commodity_heading_is_rejected(self):
+        for head in ('Η εικόνα στα εμπορεύματα', 'Πτώση στο πετρέλαιο',
+                     'Πτώση στο πετρέλαιο, άνοδος στα μέταλλα'):
+            with self.subTest(head=head):
+                with self.assertRaisesRegex(ValueError, 'direction'):
+                    self.decode(comm_head=head)
+        self.decode(comm_head='Άνοδος στο πετρέλαιο, πτώση στα μέταλλα')
+
+    def test_commodity_body_must_quantify_brent(self):
+        with self.assertRaisesRegex(ValueError, 'Brent'):
+            self.decode(comm_para='Η ενότητα κινήθηκε μεικτά.')
+
+    def test_named_stock_requires_sector_comparison(self):
+        with self.assertRaisesRegex(ValueError, 'Π8'):
+            self.decode(us_paras=['Η Nvidia υποχώρησε αισθητά.', 'Ο Nasdaq υποχώρησε.'])
+        rendered = self.decode(us_paras=['Η Nvidia υποχώρησε περισσότερο από τον κλάδο τεχνολογίας.',
+                                         'Ο Nasdaq υποχώρησε.'])
+        self.assertIn('κλάδο τεχνολογίας', rendered['us_paras'][0])
+
+    def test_small_swing_does_not_require_a_day_low_reference(self):
+        payload = dict(self.payload, spx_day_low={'value': 7_150.0, 'prior_close': 7_200.78, 'pct': -0.7})
+        prose = dict(self.draft, reading='Η συνεδρίαση δεν ήταν ενιαία.')
+        write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False),
+                                     write_daily.market_moves(payload), '', payload)
+
+
+class NewsCauseGateTests(unittest.TestCase):
+    """Π9: big oil/yield moves need a sourced cause from the news packet."""
+
+    PACKET = {'items': [{'id': 'rigzone-1', 'feed': 'Rigzone', 'athens': '01/12 23:07',
+                         'title': 'Oil Surges as Middle East Risks Intensify'}],
+              'feeds': [{'name': 'Rigzone', 'status': 'ok'}]}
+
+    @staticmethod
+    def payload(brent='+4,81%', ten='+13 μ.β.'):
+        return {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Brent', '94,79 $ (01/12)', '90,44 $ (28/11)', brent]],
+                'rates_rows': [['ΑΠΟΔΟΣΕΙΣ'], ['10ετές', '5,06% (01/12)', '4,93% (27/11)', ten]]}
+
+    HEAD = '{market:us-spx} — ήρεμη συνεδρίαση'
+    MOVES = {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,81%'}
+
+    @classmethod
+    def prose(cls, reading='Η συνεδρίαση κύλησε ήρεμα.'):
+        prose = {field: 'Περιγραφή χωρίς μέτρηση.' for field in write_daily.TEXT_FIELDS}
+        prose.update(headline=cls.HEAD, reading=reading,
+                     us_paras=['Πρώτη παράγραφος.', 'Δεύτερη παράγραφος.'])
+        return prose
+
+    def test_large_moves_without_a_news_code_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'Π9'):
+            write_daily.check_cause(self.prose(), self.payload(), self.PACKET)
+
+    def test_sourced_cause_passes_and_renders_the_attribution(self):
+        reading = 'Η κίνηση είχε δημόσια αιτία.\n{news:rigzone-1}'
+        write_daily.check_cause(self.prose(reading), self.payload(), self.PACKET)
+        text = write_daily.render_editorial(self.prose(reading), self.MOVES, '', write_daily.news_refs(self.PACKET))
+        self.assertIn('Σύμφωνα με Rigzone (01/12 23:07): Oil Surges as Middle East Risks Intensify.', text['reading'])
+
+    def test_empty_packet_requires_the_declared_source_check(self):
+        empty = {'items': [], 'feeds': [{'name': 'Rigzone', 'status': 'ok'}]}
+        with self.assertRaisesRegex(ValueError, 'Π9'):
+            write_daily.check_cause(self.prose(), self.payload(), empty)
+        prose = self.prose('Οι πηγές ελέγχθηκαν.\n{news:none}')
+        write_daily.check_cause(prose, self.payload(), empty)
+        text = write_daily.render_editorial(prose, self.MOVES, '', write_daily.news_refs(empty))
+        self.assertIn('Έλεγχος πηγών: Rigzone — δεν βρέθηκε δημοσιευμένη αιτία.', text['reading'])
+
+    def test_moves_below_the_thresholds_need_no_cause(self):
+        write_daily.check_cause(self.prose(), self.payload('+1,20%', '+3 μ.β.'), self.PACKET)
+
+    def test_empty_packet_never_invents_a_news_sentence(self):
+        refs = write_daily.news_refs({'items': [], 'feeds': []})
+        self.assertEqual(set(refs), {'{news:none}'})

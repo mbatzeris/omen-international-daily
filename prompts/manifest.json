@@ -1,0 +1,13 @@
+{
+  "active_prompt": "institutional-market-report-v2.md",
+  "sha256": "36242cc5ecd5c47560342699fa310a9c563080a38882a19f0d3619d9ca09b4e2",
+  "origin": {
+    "platform": "whatsapp",
+    "message_event_id": "3A6528E576E66E1012BF",
+    "received_utc": "2026-10-26T12:49:13Z"
+  },
+  "version": 2,
+  "revision": "User-approved issuer substitution: DXA Capital -> Omen Finance; v1 archived verbatim.",
+  "archived_v1_sha256": "a00b015bc1912a9cbc9f8be893ff9636bd07d3f0c6f9ac70712c352a339ae5f9",
+  "policy": "Never edit the active source in place. Further user-approved wording creates a new version and updates this manifest after review. The visual-layout addendum is separate."
+}

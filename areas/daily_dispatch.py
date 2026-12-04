@@ -1,0 +1,168 @@
+"""Seal an already-verified daily report and recheck its bytes before delivery.
+
+This boundary verifies identity and integrity, not market-data semantics. Only
+call record_release after running evidence, editor and PDF checks in-process.
+The tests use rehearsals to exercise the boundary without sending any message.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+from datetime import date, datetime, time
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+ATHENS = ZoneInfo('Europe/Athens')
+EDITOR = ['deepseek-v4.1-flash', 'opencode-go', 'medium']
+RECEIPT = 'release-receipt.json'
+
+
+class ReleaseBlocked(ValueError):
+    """Never attach a PDF on this path."""
+
+
+def _read(root: Path, name: str) -> bytes:
+    path = root / name
+    try:
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ReleaseBlocked(f'not a regular attempt artifact: {name}')
+        return path.read_bytes()
+    except (OSError, RuntimeError) as error:
+        raise ReleaseBlocked(f'artifact unavailable: {name}') from error
+
+
+def _object(raw: bytes, name: str) -> dict:
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeError) as error:
+        raise ReleaseBlocked(f'invalid JSON: {name}') from error
+    if not isinstance(value, dict):
+        raise ReleaseBlocked(f'expected a JSON object: {name}')
+    return value
+
+
+def _root(root: Path) -> Path:
+    root = root.absolute()
+    if root.resolve() != root or any(c in str(root) for c in '\r\n'):
+        raise ReleaseBlocked('invalid attempt directory')
+    return root
+
+
+def _clock(now: datetime) -> datetime:
+    if now.utcoffset() is None:
+        raise ReleaseBlocked('publication clock is missing its timezone')
+    return now.astimezone(ATHENS)
+
+
+def _window(issue: str, now: datetime) -> None:
+    if (now.date().isoformat() != issue or now.weekday() >= 5
+            or not time(8, 40) <= now.time() <= time(8, 45)):
+        raise ReleaseBlocked('outside the live publication window in Athens')
+
+
+def _digest(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _curve_only_treasury(evidence: dict) -> None:
+    rates = evidence.get('rates')
+    sources = rates.get('sources') if isinstance(rates, dict) else None
+    try:
+        if isinstance(sources, list) and sources and all(isinstance(url, str) and url.isascii() for url in sources):
+            if all((parts.scheme, parts.netloc) == ('https', 'home.treasury.gov')
+                   and parts.path.startswith('/resource-center/data-chart-center/interest-rates/')
+                   for parts in map(urlsplit, sources)):
+                return
+    except ValueError:
+        pass
+    raise ReleaseBlocked('live yield curve requires the official Treasury CSV source')
+
+
+def _snapshot(root: Path, issue: str, session: str, *, live: bool) -> dict[str, str]:
+    try:
+        if date.fromisoformat(issue).isoformat() != issue or date.fromisoformat(session).isoformat() != session or session >= issue:
+            raise ValueError('date order')
+    except (TypeError, ValueError) as error:
+        raise ReleaseBlocked('invalid edition and covered-session dates') from error
+    if root.name != issue:
+        raise ReleaseBlocked('attempt path is not keyed to the issue')
+    fact = f'daily-{issue}.json'
+    files = [fact, 'market.json', 'calendar.json']
+    internal = [fact, f'omen-daily-{issue}.pdf', 'editor-prompt.txt', 'editor-response.txt']
+    editor_receipt = 'editor-review/receipt.json'
+    names = [*files, editor_receipt, *(f'editor-review/{name}' for name in internal)]
+    data = {name: _read(root, name) for name in names}
+    hashes = {name: _digest(raw) for name, raw in data.items()}
+    for name in (fact, f'editor-review/{fact}'):
+        value = _object(data[name], name)
+        if (value.get('issue_date'), value.get('report_date')) != (issue, session):
+            raise ReleaseBlocked(f'issue/session mismatch: {name}')
+    for name in ('market.json', 'calendar.json'):
+        value = _object(data[name], name)
+        if (value.get('issue'), value.get('session')) != (issue, session):
+            raise ReleaseBlocked(f'issue/session mismatch: {name}')
+        if live and name == 'market.json':
+            _curve_only_treasury(value)
+    edited = _object(data[editor_receipt], editor_receipt)
+    expected = {name: hashes[f'editor-review/{name}'] for name in internal}
+    if (edited.get('status') != 'review_only' or edited.get('pdf_gate') != 'passed'
+            or edited.get('editor_requested') != EDITOR
+            or edited.get('source_payload_sha256') != hashes[fact]
+            or (edited.get('issue'), edited.get('session')) != (issue, session)
+            or edited.get('hashes') != expected):
+        raise ReleaseBlocked('editor or PDF receipt does not match the attempt')
+    return hashes
+
+
+def record_release(root: Path, issue: str, session: str, now: datetime, *, live: bool,
+                   notes: dict | None = None) -> Path:
+    """Seal checked files without replacing any existing receipt."""
+    if not isinstance(live, bool):
+        raise ReleaseBlocked('release mode must be an explicit boolean')
+    root, stamp = _root(root), _clock(now)
+    if live:
+        _window(issue, stamp)
+    hashes = _snapshot(root, issue, session, live=live)
+    receipt = root / RECEIPT
+    result = {'schema': 1, 'status': 'live_verified' if live else 'rehearsal',
+              'issue': issue, 'session': session, 'verified_at': stamp.isoformat(), 'sha256': hashes}
+    if notes:
+        result['notes'] = notes
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=root, delete=False) as staging:
+            path = Path(staging.name)
+            staging.write((json.dumps(result, indent=2, sort_keys=True) + '\n').encode('utf-8'))
+            staging.flush()
+            os.fsync(staging.fileno())
+        os.link(path, receipt)
+    except OSError as error:
+        raise ReleaseBlocked('release receipt could not be created without overwriting') from error
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
+    return receipt
+
+
+def delivery_message(root: Path, now: datetime) -> str:
+    """Return the only attachable message; a gate failure yields no MEDIA line."""
+    root, stamp = _root(root), _clock(now)
+    receipt = _object(_read(root, RECEIPT), RECEIPT)
+    if receipt.get('schema') != 1 or receipt.get('status') != 'live_verified':
+        raise ReleaseBlocked('not a verified live release')
+    issue, session = receipt.get('issue'), receipt.get('session')
+    if not isinstance(issue, str) or not isinstance(session, str):
+        raise ReleaseBlocked('missing edition or covered-session date')
+    _window(issue, stamp)
+    try:
+        verified = _clock(datetime.fromisoformat(receipt['verified_at']))
+    except (KeyError, TypeError, ValueError) as error:
+        raise ReleaseBlocked('invalid release verification time') from error
+    _window(issue, verified)
+    if verified > stamp or _snapshot(root, issue, session, live=True) != receipt.get('sha256'):
+        raise ReleaseBlocked('release receipt and current bytes differ')
+    pdf = root / 'editor-review' / f'omen-daily-{issue}.pdf'
+    return f'Διεθνείς Αγορές · Ημερήσια Ενημέρωση · {issue[8:10]}/{issue[5:7]}\nMEDIA:{pdf}'

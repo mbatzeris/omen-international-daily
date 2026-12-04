@@ -1,0 +1,83 @@
+{
+  "_οδηγία": "Βάσεις για τον υπολογισμό 'από αρχές έτους' 2026. Ο ΕΡΜΗΣ διαβάζει ΜΟΝΟ από εδώ. Απαγορεύεται βάση γραμμένη μέσα στον κώδικα. Τιμές με null συμπληρώνονται από τον Μανώλη από το επίσημο αρχείο του χρηματιστηρίου και δεν αλλάζουν μέχρι το τέλος του έτους.",
+  "_έλεγχος": "Κάθε ποσοστό = κλείσιμο / base - 1. Αν η διαφορά από το δημοσιευμένο ποσοστό ξεπερνά 0,02 μονάδες, η έκδοση σταματά.",
+  "Euro STOXX 50": {
+    "date": "2025-12-30",
+    "base": 5791.41,
+    "source": "IBKR / STOXX, Eurex κλειστή 31/12/2025",
+    "verified": true
+  },
+  "DAX": {
+    "date": "2025-12-30",
+    "base": 24490.41015625,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "CAC 40": {
+    "date": "2025-12-31",
+    "base": 8149.5,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "FTSE 100": {
+    "date": "2025-12-31",
+    "base": 9931.400390625,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "S&P 500": {
+    "date": "2025-12-31",
+    "base": 6845.5,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "Nasdaq Composite": {
+    "date": "2025-12-31",
+    "base": 23241.990234375,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "Dow Jones": {
+    "date": "2025-12-31",
+    "base": 48063.2890625,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "Γενικός Δείκτης (Euronext Athens)": {
+    "date": "2025-12-31",
+    "base": null,
+    "source": "Euronext Athens EOD",
+    "verified": false
+  },
+  "Δείκτης Τραπεζών (Euronext Athens)": {
+    "date": "2025-12-31",
+    "base": null,
+    "source": "Euronext Athens EOD",
+    "verified": false
+  },
+  "_απαγορεύεται": "Η βάση ~5.796 για τον Euro STOXX 50 είναι λάθος (έδωσε +2,51% αντί +2,60% στις 20/11, +3,58% αντί +3,67% στις 24/11, +1,69% αντί +1,78% στις 25/11).",
+  "Nikkei 225": {
+    "date": "2025-12-30",
+    "base": 50339.48046875,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "Hang Seng": {
+    "date": "2025-12-31",
+    "base": 25630.5390625,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "Kospi": {
+    "date": "2025-12-30",
+    "base": 4214.169921875,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  },
+  "VIX": {
+    "date": "2025-12-31",
+    "base": 14.95,
+    "source": "Yahoo Finance EOD (ytd_bases.py)",
+    "verified": true
+  }
+}

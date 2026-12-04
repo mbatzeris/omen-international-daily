@@ -1,0 +1,2 @@
+# International markets daily — VPS pilot
+This is an additive, writable VPS design workspace. Historical source and original builder live read-only at /home/manolisb/Projects/Reports/international-markets-daily. Do not alter that tree or the Morning-Briefing-v05 design source. Use /home/hermes/projects/morning-briefing/.venv/bin/python for PDF tooling. Generated artifacts go under outputs/YYYY-MM-DD; no live delivery or scheduling without an accepted, verified data pipeline.

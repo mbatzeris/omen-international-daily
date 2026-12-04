@@ -1,0 +1,41 @@
+{
+  "contracts": {
+    "BZ": {
+      "symbol": "BZG27.NYM",
+      "last_trade": "2027-01-29"
+    },
+    "CL": {
+      "symbol": "CLF27.NYM",
+      "last_trade": "2026-12-21"
+    },
+    "GC": {
+      "symbol": "GCG27.CMX",
+      "last_trade": "2027-02-24"
+    },
+    "SI": {
+      "symbol": "SIH27.CMX",
+      "last_trade": "2027-03-29"
+    },
+    "ES": {
+      "symbol": "ESZ26.CME",
+      "last_trade": "2026-12-18"
+    },
+    "NQ": {
+      "symbol": "NQZ26.CME",
+      "last_trade": "2026-12-18"
+    },
+    "YM": {
+      "symbol": "YMZ26.CBT",
+      "last_trade": "2026-12-18"
+    }
+  },
+  "expiry_sources": {
+    "BZ": "https://www.cmegroup.com/markets/energy/crude-oil/brent-crude-oil.calendar.html",
+    "CL": "https://www.cmegroup.com/markets/energy/crude-oil/light-sweet-crude.calendar.html",
+    "GC": "https://www.cmegroup.com/markets/metals/precious/gold/calendar",
+    "SI": "https://www.cmegroup.com/markets/metals/precious/silver/calendar",
+    "ES": "https://www.cmegroup.com/ja/markets/equities/sp/e-mini-sandp500.calendar.html",
+    "NQ": "https://www.cmegroup.com/markets/equities/nasdaq/e-mini-nasdaq-100.calendar.html",
+    "YM": "https://www.cmegroup.com/content/cmegroup/cn-t/markets/equities/dow-jones/e-mini-dow.calendar.html"
+  }
+}
