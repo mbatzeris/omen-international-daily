@@ -138,3 +138,9 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 - Number gate: ≥2 market codes in us_paras, ≥1 in eu_para, Nvidia always with us-nvda.
 - Corrections target only the failed fields and must keep existing cause lines; total editor time above
   420 s aborts the edition.
+
+2026-12-04 Round 4 (R17/R18):
+- Commodity/rate conditions match tagged row labels (Brent (BZG27), Χρυσός (GCG27)); 10Y reads comm_rows.
+- Declarations never render mid-sentence; unmatched ones are recorded; a coded line must end a complete
+  sentence (no trailing comma, no lowercase continuation).
+- Corrections pass the cause lines that must survive, so rewriting a field cannot drop another cause.

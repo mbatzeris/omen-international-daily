@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-04 — Round 4 (R17/R18)
+- Contract-tagged rows now create the Brent/gold/10Y conditions (they were dead); every {news:none}
+  is aggregated or recorded; coded lines must close a complete sentence; corrections carry the cause
+  lines to preserve. Tests 186 OK. r4 edition: 3 pages 99/98/86, 270.5 s, CHECK OK.
+
 ## 2026-12-04 — Round 3 (review)
 - Region-scoped Π9 (US vs EU fields), overnight cause in the reading, one aggregated declaration per
   paragraph, number gate (≥2 US codes, ≥1 EU), field-targeted corrections with per-call timing and a
