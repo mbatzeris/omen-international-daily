@@ -144,3 +144,8 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 - Declarations never render mid-sentence; unmatched ones are recorded; a coded line must end a complete
   sentence (no trailing comma, no lowercase continuation).
 - Corrections pass the cause lines that must survive, so rewriting a field cannot drop another cause.
+
+2026-12-04 Round 5 (R19):
+- inline_news substitutes each {news:<id>} with its attribution at the code's position; the prompt
+  requires one claim, one code, immediately after the claim.
+- Declaration lines keep a full stop before the aggregated paragraph note.

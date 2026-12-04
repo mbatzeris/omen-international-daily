@@ -1,0 +1,47 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-04",
+  "session": "2026-12-03",
+  "editor_requested": [
+    "gpt-6.2-sol",
+    "openai-codex",
+    "high"
+  ],
+  "pdf_gate": "passed",
+  "news_none_for": [
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03b5\u03c0\u03b9\u03ba\u03bf\u03b9\u03bd\u03c9\u03bd\u03af\u03b5\u03c2)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b2\u03b9\u03bf\u03bc\u03b7\u03c7\u03b1\u03bd\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b1\u03c3\u03c6\u03ac\u03bb\u03b5\u03b9\u03b5\u03c2)"
+  ],
+  "news_none_unmatched": [],
+  "conditions": [
+    "Brent \u22652%",
+    "\u03c7\u03c1\u03c5\u03c3\u03cc\u03c2 \u22652%",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03b5\u03c0\u03b9\u03ba\u03bf\u03b9\u03bd\u03c9\u03bd\u03af\u03b5\u03c2)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b2\u03b9\u03bf\u03bc\u03b7\u03c7\u03b1\u03bd\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0395\u03c5\u03c1\u03ce\u03c0\u03b7 \u00b7 \u03b1\u03c3\u03c6\u03ac\u03bb\u03b5\u03b9\u03b5\u03c2)",
+    "futures \u22651% (S&P 500)",
+    "futures \u22651% (Nasdaq 100)",
+    "\u0391\u03c3\u03af\u03b1 \u22652% (Nikkei 225)",
+    "\u0391\u03c3\u03af\u03b1 \u22652% (Kospi)"
+  ],
+  "untranslated_events": [],
+  "editor_calls": 2,
+  "editor_seconds": [
+    143.3,
+    264.0
+  ],
+  "source_payload_sha256": "f46ae8bf48ae8022870aabac894dd5b1ac01f75b18fbdbe75a215a828015a0a9",
+  "hashes": {
+    "daily-2026-12-04.json": "e2bb73de96e74ca434147b2fbd0db53d9d77146f753840b6338f35f6d6708912",
+    "editor-attempt1.txt": "afab8aa0154db72ddff79ba4cb1023efceb9af7adca2c7292958179cc6a9f7ce",
+    "editor-correction.txt": "0766f5eb61814c288bc10013710c73259039974167ab9778d4efe66276101e12",
+    "editor-prompt.txt": "5441096c2018b9b7c292b1e87cb8dd6f2700c062ca54bdf7364a1d5511273538",
+    "editor-response.txt": "1dd4171ab44a241f78f80fba2652f7561851eca8cadf909ea1b57f4e9d742795",
+    "omen-daily-2026-12-04.pdf": "c3609e2fb1b87b6dfd5c4419597e40e82c0dcabdd3d3acc5d0fc6465b08a4cd1"
+  }
+}
