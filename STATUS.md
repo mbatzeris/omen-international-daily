@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-04 — Round 2 (review)
+- Π9 per move (Brent/10Y/gold/indices/Nvidia/sectors/futures/Asia) with visible declarations; overnight
+  codes with quote times; free Greek headline with 1–2 codes; Greek calendar with forecasts; 3-page flow
+  with fill gate. Tests 177 OK. R9 edition: 3 pages 99/93/88, 294 s, CHECK OK — review/2026-12-04-r2/.
+
 ## 2026-12-04 — analyst upgrade (review pending)
 - Branch `ermis-analyst-upgrade` (PR pending, no merge). Writer now: Greek cause sentences with
   inline source tags, causal chains instead of a daily fake contradiction, cause-first search across

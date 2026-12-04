@@ -120,3 +120,13 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 - Step 6: ADP row parsed from the official ADP release on PR Newswire (actual + revised prior), consensus from FF.
 - Step 7: the reading's third sentence uses today's forward events (issue-day rows only, no times typed).
 - Step 8: model unchanged (deepseek-v4.1-flash, effort max); tokens/time recorded in the review note.
+
+2026-12-04 Round 2 (branch ermis-analyst-upgrade, PR #1):
+- Π9 per triggered move; declarations ({news:none}) accepted, printed as «(χωρίς δημοσιευμένη αιτία)» and
+  recorded per condition in the receipt.
+- Overnight futures/Asia codes with mandatory quote time; no code when the quote is missing or older than
+  3 hours; never inside session paragraphs.
+- Headline may be a free Greek sentence with 1–2 codes (session indices, Brent, 10Y, futures, Asia).
+- Calendar translated to Greek with an estimate column; unknown events stay English and are recorded.
+- Layout flows (KeepTogether) targeting 3 pages; gate accepts 3–4 pages and fails an intermediate page
+  below 50% fill.
