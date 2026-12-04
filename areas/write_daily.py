@@ -603,6 +603,7 @@ def nvidia_facts(payload: dict, session: date) -> list[str]:
 
 
 LATIN_TITLE = re.compile(r'[A-Za-z]{3,}')
+GREEK_TEXT = re.compile(r'[Α-Ωα-ωά-ώ]')
 
 
 def untranslated_events(payload: dict) -> list[str]:
@@ -610,7 +611,7 @@ def untranslated_events(payload: dict) -> list[str]:
     out = []
     for row in payload.get('forward_rows') or []:
         title = str(row[3]) if len(row) > 3 else ''
-        if LATIN_TITLE.search(title):
+        if LATIN_TITLE.search(title) and not GREEK_TEXT.search(title):
             out.append(title)
     return out
 
@@ -758,6 +759,10 @@ def cause_conditions(payload: dict) -> list[dict]:
     basis = ten_year_bp(payload)
     if basis is not None and abs(basis) >= 5:
         out.append({'label': '10ετές ≥5 μ.β.', 'names': ('10ετ', 'αποδοσ')})
+    for row in payload.get('comm_rows') or []:
+        if row and row[0] == 'Χρυσός' and row[-1] and (gold := percent_value(row[-1])) is not None \
+                and abs(gold) >= 2:
+            out.append({'label': 'χρυσός ≥2%', 'names': ('χρυσ',)})
     for row in payload.get('index_rows') or []:
         names = INDEX_CAUSE_NAMES.get((row or [''])[0])
         value = percent_value(row[2]) if len(row) > 2 else None
@@ -892,7 +897,8 @@ def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
     if unknown:
         raise ValueError(f'{field}: unknown news reference {unknown}')
     text = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
-    attribution = ''.join(tags.get(code, '') for code in dict.fromkeys(codes))
+    attribution = ''.join(tags.get(code, '') if code != '{news:none}'
+                          else ' (χωρίς δημοσιευμένη αιτία)' for code in dict.fromkeys(codes))
     return f'{text}{attribution}.'
 
 

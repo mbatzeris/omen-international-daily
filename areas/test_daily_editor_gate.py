@@ -648,6 +648,35 @@ class PerMoveCauseTests(unittest.TestCase):
         self.assertTrue(any('επικοινωνί' in label for label in audit['news_none_for']))
 
 
+class GoldAndDeclarationTests(unittest.TestCase):
+    PACKET = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 00:05',
+                         'title': 'Gold Falls With Tech Stocks After Bitcoin Rout'}],
+              'feeds': [{'name': 'Bloomberg Markets', 'status': 'ok'}]}
+
+    def payload(self):
+        return {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Χρυσός', '4.100,00 $ (03/12)', '4.000,00 $ (02/12)', '+2,48%']]}
+
+    def prose(self, reading):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading=reading, us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Άνοδος στο πετρέλαιο', comm_para='Το Brent ανέβηκε.',
+                    overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+
+    def test_gold_above_two_percent_needs_its_own_cause(self):
+        with self.assertRaisesRegex(ValueError, 'χρυσός ≥2%'):
+            write_daily.check_cause(self.prose('Οι αγορές κινήθηκαν ήρεμα {news:bbg-5}'), self.payload(),
+                                    self.PACKET)
+
+    def test_inline_declaration_is_visible_in_the_text(self):
+        reading = ('Ο χρυσός κινήθηκε μεικτά μετά την είδηση {news:bbg-5}\n'
+                   'Ο χρυσός ενισχύθηκε χωρίς σαφή αιτία {news:none}')
+        prose = self.prose(reading)
+        write_daily.check_cause(prose, self.payload(), self.PACKET)
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs(self.PACKET))
+        self.assertIn('(χωρίς δημοσιευμένη αιτία)', text['reading'])
+
+
 class SectorStemTests(unittest.TestCase):
     def test_genitive_sector_name_passes_the_identity_gate(self):
         prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Η άνοδος των υλικών '
