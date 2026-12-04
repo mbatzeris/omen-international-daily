@@ -27,7 +27,8 @@ PDF_PY = '/home/hermes/projects/morning-briefing/.venv/bin/python'
 MODEL = 'gpt-6.2-sol'
 PROVIDER = 'openai-codex'
 EFFORT = 'high'
-TEXT_FIELDS = ('headline', 'reading', 'us_head', 'eu_head', 'eu_para', 'comm_head', 'comm_para')
+TEXT_FIELDS = ('headline', 'reading', 'us_head', 'eu_head', 'eu_para', 'comm_head', 'comm_para',
+               'overnight')
 INDEX_MOVES = {
     'S&P 500': ('us-spx', 'Ο S&P 500'),
     'Nasdaq Composite': ('us-nasdaq', 'Ο Nasdaq Composite'),
@@ -45,6 +46,15 @@ LOW_WORDING = re.compile(r'\b(?:ενδοσυνεδριακ\w*|χαμηλ(?:ο(?:
                          r'(?:χαμηλοτερ|ελαχιστ)\w+\s+(?:σημει|επιπεδ|τιμ)\w*|'
                          r'(?:intraday|session|day)[ -]lows?|low(?:est)?\s+(?:of|point|level))\b')
 DAY_LOW_REF = '{market:us-spx-low}'
+OVERNIGHT_SUBJECTS = {'fut-es': ('Τα συμβόλαια του S&P 500', True),
+                      'fut-nq': ('Τα συμβόλαια του Nasdaq 100', True),
+                      'fut-ym': ('Τα συμβόλαια του Dow Jones', True),
+                      'asia-nikkei': ('Ο Nikkei 225', False),
+                      'asia-kospi': ('Ο Kospi', False),
+                      'asia-hsi': ('Ο Hang Seng', False)}
+OVERNIGHT_MAX_AGE = 180  # minutes; older quotes get no code (R1)
+INDEX_CAUSE_NAMES = {'S&P 500': ('s&p 500', 's&p'), 'Nasdaq Composite': ('nasdaq',),
+                     'Dow Jones': ('dow',), 'Euro STOXX 50': ('euro stoxx', 'stoxx')}
 COMM_BRENT_REF = '{market:comm-brent}'
 # A commodity section that asserts absence while the table carries quotes is a factual error.
 COMM_ABSENCE = re.compile(
@@ -76,10 +86,15 @@ SPACES_WS = re.compile(r'\s+')
 RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
 - Ελληνικά, ύφος οικονομικής ενημέρωσης για ιδιώτη αναγνώστη. Καμία σύσταση, καμία τιμή-στόχος,
   κανένα «περιθώριο ανόδου», κανένα «σημείο εισόδου», κανένα «αγοράστε/πουλήστε».
-- Στον κύριο τίτλο βάλε πρώτα ακριβώς έναν κωδικό {market:…} από το fact sheet, μετά « — »
-  και σύντομο ποιοτικό σχόλιο. Μέτρα 8–14 λέξεις ΣΤΟΝ ΑΠΟΔΕΔΟΜΕΝΟ τίτλο:
-  ο κωδικός αντικαθίσταται από ολόκληρη πρόταση με όνομα, κατεύθυνση και μέγεθος μεταβολής.
-  Μη γράψεις δεύτερο αριθμό ή κωδικό στον τίτλο. Ονόματα όπως S&P 500 δεν είναι μετρήσεις.
+- Στον κύριο τίτλο γράψε ελληνική πρόταση 8–14 λέξεων που λέει το σημαντικότερο θέμα για τον
+  αναγνώστη στις 08:00 — μπορεί να είναι η νυχτερινή κίνηση, όχι απαραίτητα το κλείσιμο. Βάλε 1–2
+  κωδικούς {market:…} με το όνομα του μέσου αμέσως πριν, από: δείκτες της συνεδρίασης, {market:comm-brent},
+  {market:comm-10y}, κωδικούς futures (fut-…) και Ασίας (asia-…). Η παλιά μορφή «κωδικός — σχόλιο»
+  γίνεται επίσης δεκτή. Μη γράψεις άλλον αριθμό. Ονόματα όπως S&P 500 δεν είναι μετρήσεις.
+- Νυχτερινές κινήσεις (futures, Ασία): κωδικοί {market:fut-es}, {market:fut-nq}, {market:fut-ym},
+  {market:asia-nikkei}, {market:asia-kospi}, {market:asia-hsi}. Γράψε το όνομα αμέσως πριν τον κωδικό.
+  Επιτρέπονται στον τίτλο, στην «ανάγνωση» και στο πεδίο overnight — ΠΟΤΕ στα us_paras, eu_para,
+  comm_para (είναι άλλη συνεδρίαση). Η ώρα λήψης εμφανίζεται αυτόματα.
 - Σε παράγραφο, αν χρειάζεται μέτρηση, βάλε τον κωδικό μόνο του σε χωριστή γραμμή, χωρίς τελεία
   (στο JSON χρησιμοποίησε \n ως διαχωριστικό). Θα αποδοθεί ως αυτοτελής πρόταση. Στις ΗΠΑ και
   στην Ευρώπη χρησιμοποίησε μόνο τους κωδικούς της αντίστοιχης αγοράς. Οι τίτλοι ενοτήτων
@@ -157,10 +172,15 @@ FACT SHEET
 ΓΕΓΟΝΟΤΑ ΤΗΣ ΗΜΕΡΑΣ (για την τρίτη πρόταση της ανάγνωσης· χωρίς ώρα στο κείμενο):
 {forward}
 
+Πριν γράψεις, κατάταξε τις κινήσεις κατά σημασία για τον αναγνώστη στις 08:00: (1) νυχτερινές
+κινήσεις (futures ≥1%, Ασία ≥2%), (2) δείκτες ≥1%, (3) κλάδοι ≥1,5%, (4) Brent/10ετές/χρυσός/δολάριο.
+Η «ανάγνωση» ξεκινά από το (1) αν υπάρχει. Για κάθε κίνηση ψάξε αιτία στο NEWS block.
+
 Σχήμα απάντησης (strings και λίστα δύο strings στο us_paras):
 {{
- "headline": "{{market:κωδικός}} — ποιοτικό σχόλιο (8–14 λέξεις μετά την απόδοση)",
+ "headline": "ελληνική πρόταση 8–14 λέξεων, με 1–2 κωδικούς (ή παλιά μορφή {{market:κωδικός}} — σχόλιο)",
  "reading": "3 προτάσεις: τι έγινε, γιατί (με κωδικό {{news:<id>}}), τι σημαίνει για τη σημερινή συνεδρίαση",
+ "overnight": "2 προτάσεις: τι έγινε τη νύχτα (futures, Ασία) και γιατί, με {{news:<id>}}· αν δεν υπάρχει κίνηση ≥1% (futures) ή ≥2% (Ασία): «Χωρίς σημαντικές νυχτερινές κινήσεις.»",
  "us_head": "τίτλος ενότητας ΗΠΑ, όχι ίδιος με το headline",
  "us_paras": ["παράγραφος 1, 3-4 προτάσεις", "παράγραφος 2, 3-4 προτάσεις"],
  "eu_head": "τίτλος ενότητας Ευρώπης",
@@ -294,6 +314,10 @@ def market_moves(payload: dict) -> dict[str, str]:
         if ref in moves:
             raise ValueError(f'duplicate market fact: {ref}')
         moves[ref] = clause
+    for ref, clause in overnight_moves(payload).items():
+        if ref in moves:
+            raise ValueError(f'duplicate market fact: {ref}')
+        moves[ref] = clause
     return moves
 
 
@@ -317,7 +341,48 @@ INLINE_NAMES = {
     'comm-10y': ('10ετες',),
     'comm-30y': ('30ετες',),
     'us-nvda': ('nvidia',),
+    'fut-es': ('s&p 500', 's&p', 'συμβολαι', 'futures'),
+    'fut-nq': ('nasdaq', 'συμβολαι', 'futures'),
+    'fut-ym': ('dow', 'συμβολαι', 'futures'),
+    'asia-nikkei': ('nikkei', 'νικει'),
+    'asia-kospi': ('kospi', 'κοσπι'),
+    'asia-hsi': ('hang seng', 'χονγκ κονγκ'),
 }
+
+
+def overnight_moves(payload: dict) -> dict[str, str]:
+    """Full clauses for the overnight codes (futures, Asia), always carrying the quote time."""
+    out = {}
+    for row in payload.get('overnight') or []:
+        code, pct = row.get('code'), row.get('pct')
+        subject = OVERNIGHT_SUBJECTS.get(code)
+        if not subject or pct is None or not row.get('time'):
+            continue
+        if abs(float(row.get('age_min') or 0)) > OVERNIGHT_MAX_AGE:
+            continue
+        value = float(pct)
+        plural = subject[1]
+        if value == 0:
+            phrase = 'δεν σημείωσαν μεταβολή (0,00%)' if plural else 'δεν σημείωσε μεταβολή (0,00%)'
+        else:
+            live = row.get('status') == 'live'
+            if value > 0:
+                verb = ('ενισχύονταν' if plural else 'ενισχυόταν') if live else ('ενισχύθηκαν' if plural else 'ενισχύθηκε')
+            else:
+                verb = ('υποχωρούσαν' if plural else 'υποχωρούσε') if live else ('υποχώρησαν' if plural else 'υποχώρησε')
+            phrase = f'{verb} κατά {greek_number(abs(value))}% ({row["time"]})'
+        out[f'{{market:{code}}}'] = f'{subject[0]} {phrase}'
+    return out
+
+
+def overnight_shorts(payload: dict) -> dict[str, str]:
+    out = {}
+    for row in payload.get('overnight') or []:
+        code, pct = row.get('code'), row.get('pct')
+        if code in OVERNIGHT_SUBJECTS and pct is not None and row.get('time'):
+            if abs(float(row.get('age_min') or 0)) <= OVERNIGHT_MAX_AGE:
+                out[f'{{market:{code}}}'] = greek_percent(float(pct))
+    return out
 
 
 def short_moves(payload: dict) -> dict[str, str]:
@@ -351,6 +416,13 @@ def short_moves(payload: dict) -> dict[str, str]:
     return out
 
 
+SECTOR_STEMS = {'τεχνολογία': 'τεχνολογ', 'υγεία': 'υγει', 'κοινής ωφέλειας': 'κοινησ ωφελει',
+                'βασικά καταναλωτικά': 'βασικ καταναλωτικ', 'χρηματοοικονομικά': 'χρηματοοικονομικ',
+                'ενέργεια': 'ενεργει', 'βιομηχανία': 'βιομηχανι', 'υλικά': 'υλικ',
+                'ακίνητα': 'ακινητ', 'επικοινωνίες': 'επικοινωνι',
+                'διακριτική κατανάλωση': 'διακριτικ', 'τράπεζες': 'τραπεζ', 'ασφάλειες': 'ασφαλει',
+                'βασικοί πόροι': 'βασικ', 'λιανική': 'λιανικ', 'ταξίδια και αναψυχή': 'ταξιδι'}
+
 SECTOR_EL = {
     'Technology': 'τεχνολογία', 'Health Care': 'υγεία', 'Utilities': 'κοινής ωφέλειας',
     'Consumer Staples': 'βασικά καταναλωτικά', 'Financials': 'χρηματοοικονομικά',
@@ -371,7 +443,7 @@ def sector_slug(name: str) -> str:
     return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
 
 
-INLINE_NAMES.update({f'sec-{region}-{sector_slug(name)}': (SECTOR_EL[name],)
+INLINE_NAMES.update({f'sec-{region}-{sector_slug(name)}': (SECTOR_STEMS[SECTOR_EL[name]],)
                      for region in ('us', 'eu') for name in SECTOR_EL})
 
 
@@ -449,6 +521,10 @@ def inline_market(line: str, field: str, region: str, shorts: dict[str, str]) ->
             raise ValueError(f'{field}: inline market code outside its section')
         if region == 'comm' and not slug.startswith('comm-'):
             raise ValueError(f'{field}: inline market code outside its section')
+        if region == 'overnight' and not (slug.startswith('fut-') or slug.startswith('asia-')):
+            raise ValueError(f'{field}: overnight field accepts only futures/Asia codes')
+        if region in ('us', 'eu', 'comm') and (slug.startswith('fut-') or slug.startswith('asia-')):
+            raise ValueError(f'{field}: overnight market code outside its section')
     bounds = [0] + [m.end() for m in re.finditer(r'[.,;·]', line)] + [len(line)]
     for match in MKT_CODE.finditer(line):
         slug = match.group(1)
@@ -475,8 +551,28 @@ def inline_market(line: str, field: str, region: str, shorts: dict[str, str]) ->
     return re.sub(r'\s+([.,;·])', r'\1', out)
 
 
-def render_headline(text: str, moves: dict[str, str]) -> str:
-    ref, sep, context = text.strip().partition(' — ')
+HEADLINE_SLUG = re.compile(r'^(?:us-(?:spx|nasdaq|dow)|eu-(?:stoxx|dax|cac|ftse)|comm-(?:brent|10y)'
+                           r'|fut-(?:es|nq|ym)|asia-(?:nikkei|kospi|hsi))$')
+
+
+def render_headline(text: str, moves: dict[str, str], shorts: dict[str, str] | None = None) -> str:
+    """Headline either in the legacy «code — comment» form or a free Greek sentence with 1–2 codes."""
+    text = text.strip()
+    codes = MKT_CODE.findall(text)
+    legacy = bool(codes) and ' — ' in text and MKT_CODE.fullmatch(text.split(' — ', 1)[0].strip())
+    if codes and not legacy:
+        if shorts is None:
+            raise ValueError('headline: inline codes need their frozen values')
+        if not 1 <= len(codes) <= 2:
+            raise ValueError('headline: one or two inline market codes')
+        for slug in codes:
+            if not HEADLINE_SLUG.fullmatch(slug):
+                raise ValueError(f'headline: {slug} is not allowed in the headline')
+        rendered = inline_market(text, 'headline', '', shorts).rstrip('.')
+        if not 8 <= sum(any(ch.isalnum() for ch in word) for word in rendered.split()) <= 14:
+            raise ValueError('rendered headline must contain 8–14 words')
+        return rendered
+    ref, sep, context = text.partition(' — ')
     if (ref not in moves or ref == DAY_LOW_REF or ref.startswith('{market:comm-')
             or not sep or not context.strip()):
         raise ValueError('headline requires one covered-session market reference and a qualitative suffix')
@@ -632,46 +728,85 @@ def ten_year_bp(payload: dict):
     return None
 
 
-def check_cause(prose: dict, payload: dict, packet: dict) -> None:
-    """Π9: big index, stock, sector, oil or yield moves need a sourced cause."""
-    needed = []
+def percent_value(cell) -> float | None:
+    match = PERCENT_CELL.fullmatch(str(cell).strip())
+    if not match:
+        return None
+    value = float(match.group(2).replace(',', '.'))
+    return -value if match.group(1) in '−-' else value
+
+
+def cause_conditions(payload: dict) -> list[dict]:
+    """Every Π9 trigger as its own condition, with the words a cause sentence must name (R2)."""
+    out = []
     oil = brent_pct(payload)
     if oil is not None and abs(oil) >= 2:
-        needed.append('Brent ≥2%')
+        out.append({'label': 'Brent ≥2%', 'names': ('brent', 'πετρελαι')})
     basis = ten_year_bp(payload)
     if basis is not None and abs(basis) >= 5:
-        needed.append('10ετές ≥5 μ.β.')
-
-    def pct_of(name):
-        for row in payload.get('index_rows') or []:
-            if row and row[0] == name and len(row) > 2 and row[2]:
-                match = PERCENT_CELL.fullmatch(str(row[2]).strip())
-                if match:
-                    value = float(match.group(2).replace(',', '.'))
-                    return -value if match.group(1) in '−-' else value
-        return None
-
-    if any((value := pct_of(name)) is not None and abs(value) >= 1
-           for name in ('S&P 500', 'Nasdaq Composite', 'Euro STOXX 50')):
-        needed.append('δείκτης ≥1%')
+        out.append({'label': '10ετές ≥5 μ.β.', 'names': ('10ετ', 'αποδοσ')})
+    for row in payload.get('index_rows') or []:
+        names = INDEX_CAUSE_NAMES.get((row or [''])[0])
+        value = percent_value(row[2]) if len(row) > 2 else None
+        if names and value is not None and abs(value) >= 1:
+            out.append({'label': f'δείκτης ≥1% ({row[0]})', 'names': names})
     hero = payload.get('hero') or {}
     if str(hero.get('third_label', '')).upper() == 'NVIDIA':
-        match = PERCENT_CELL.fullmatch(str(hero.get('third_value', '')).strip())
-        if match and float(match.group(2).replace(',', '.')) >= 3:
-            needed.append('μετοχή hero ≥3%')
-    sectors = payload.get('sectors_us') or []
-    if sectors and max(abs(float(change)) for _name, change in sectors) >= 1.5:
-        needed.append('κλάδος ≥1,5%')
-    chunks = [prose[k] for k in TEXT_FIELDS] + [p for p in prose['us_paras']]
-    joined = ' '.join(chunks)
-    cited = any(re.search(r'\{news:(?!none\})', chunk) for chunk in chunks)
-    declared = '{news:none}' in joined
-    if needed and not (cited or (declared and not packet.get('items'))):
-        raise ValueError('Π9: cause required for ' + ' και '.join(needed) + '; use a {news:<id>} code')
+        value = percent_value(hero.get('third_value', ''))
+        if value is not None and abs(value) >= 3:
+            out.append({'label': 'μετοχή hero ≥3%', 'names': ('nvidia',)})
+    for region in ('us', 'eu'):
+        for name, change in payload.get(f'sectors_{region}') or []:
+            subject = SECTOR_EL.get(name)
+            if subject and abs(float(change)) >= 1.5:
+                out.append({'label': f'κλάδος ≥1,5% ({subject})',
+                            'names': (SECTOR_STEMS[subject],)})
+    for row in payload.get('overnight') or []:
+        value = row.get('pct')
+        if value is None:
+            continue
+        code = str(row.get('code', ''))
+        stem = fold(str(row.get('label', '')))
+        if code.startswith('fut-') and abs(float(value)) >= 1:
+            out.append({'label': f'futures ≥1% ({row.get("label")})',
+                        'names': ('futures', 'συμβολαι') + ((stem,) if stem else ())})
+        if code.startswith('asia-') and abs(float(value)) >= 2:
+            out.append({'label': f'Ασία ≥2% ({row.get("label")})',
+                        'names': ((stem,) if stem else ()) + ('ασια',)})
+    return out
+
+
+def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None) -> None:
+    """Π9: every triggered move needs its own cause line; declarations are recorded (R2)."""
+    lines, chunks = [], []
+    for field in (*TEXT_FIELDS, 'us_paras'):
+        value = prose[field]
+        for text in ([value] if isinstance(value, str) else value):
+            chunks.append(str(text))
+            lines.extend(line for line in str(text).splitlines() if line.strip())
+    missing, declared = [], []
+    for condition in cause_conditions(payload):
+        hit = [line for line in lines if any(name in fold(line) for name in condition['names'])]
+        if any(re.search(r'\{news:(?!none\})', line) for line in hit):
+            continue
+        if any('{news:none}' in chunk and any(name in fold(chunk) for name in condition['names'])
+               for chunk in chunks):
+            declared.append(condition['label'])
+            continue
+        missing.append(condition['label'])
+    if missing:
+        raise ValueError('Π9: cause required for ' + ' και '.join(missing) + '; add a line with the '
+                         'instrument name and a {news:<id>} code')
     if '{news:' not in prose['reading']:
         raise ValueError('Π9: the reading must cite a news item ({news:<id>}) or {news:none}')
-    if not packet.get('items') and '{news:none}' not in ' '.join(chunks):
+    if not packet.get('items') and '{news:none}' not in ' '.join(lines):
         raise ValueError('Π9: the news block is empty; declare the check with {news:none}')
+    if (packet.get('items') and '{news:none}' in prose['reading']
+            and not re.search(r'\{news:(?!none\})', prose['reading'])):
+        raise ValueError('Π9: the reading declares an empty source check while the news block has items')
+    if audit is not None:
+        audit['news_none_for'] = declared
+        audit['conditions'] = [c['label'] for c in cause_conditions(payload)]
 
 
 def comm_head_segment(head: str) -> str:
@@ -740,10 +875,11 @@ def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
     codes = re.findall(r'\{news:[a-z0-9-]+\}', line)
     if not codes or line.strip() in tags:
         return None
-    if any(code not in tags for code in codes):
-        raise ValueError(f'{field}: unknown news reference {[c for c in codes if c not in tags]}')
+    unknown = [c for c in codes if c not in tags and c != '{news:none}']
+    if unknown:
+        raise ValueError(f'{field}: unknown news reference {unknown}')
     text = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
-    attribution = ''.join(tags[code] for code in dict.fromkeys(codes))
+    attribution = ''.join(tags.get(code, '') for code in dict.fromkeys(codes))
     return f'{text}{attribution}.'
 
 
@@ -796,8 +932,9 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(qualitative(line, field))
         return ' '.join(lines)
 
-    return dict(headline=render_headline(prose['headline'], moves),
+    return dict(headline=render_headline(prose['headline'], moves, shorts),
                 reading=paragraph(prose['reading'], 'reading'),
+                overnight=paragraph(prose['overnight'], 'overnight', 'overnight'),
                 us_head=qualitative(prose['us_head'], 'us_head'),
                 us_paras=[paragraph(p, 'us_paras', 'us') for p in prose['us_paras']],
                 eu_head=qualitative(prose['eu_head'], 'eu_head'),
@@ -807,7 +944,8 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
 
 
 def decode_editorial(raw: str, moves: dict[str, str], event: str, payload: dict | None = None,
-                     news: dict[str, str] | None = None, packet: dict | None = None) -> dict:
+                     news: dict[str, str] | None = None, packet: dict | None = None,
+                     audit: dict | None = None) -> dict:
     answer = raw.strip()
     if answer.startswith('```') and answer.endswith('```') and '\n' in answer:
         answer = answer.split('\n', 1)[1][:-3]
@@ -824,9 +962,9 @@ def decode_editorial(raw: str, moves: dict[str, str], event: str, payload: dict 
     if payload is not None:
         check_comm_section(prose, payload, moves)
         check_day_low(prose, payload)
-        check_cause(prose, payload, packet or {})
+        check_cause(prose, payload, packet or {}, audit)
     if payload is not None:
-        shorts = short_moves(payload) | sector_shorts(payload)
+        shorts = short_moves(payload) | sector_shorts(payload) | overnight_shorts(payload)
         if (payload.get('hero') or {}).get('third_label', '').upper() == 'NVIDIA':
             shorts['{market:us-nvda}'] = payload['hero']['third_value']
         text = render_editorial(prose, moves, event, news, shorts, econ_moves(payload))
@@ -897,15 +1035,16 @@ def main(argv=None):
                                forward=forward_block(payload),
                                event=f'{{event}}: {event}' if event else 'Δεν δόθηκε είδηση με πηγή της συνεδρίασης.')
         raw = call_astra(prompt)
+        audit = {}
         try:
-            prose = decode_editorial(raw, moves, event, payload, news, packet)
+            prose = decode_editorial(raw, moves, event, payload, news, packet, audit)
         except ValueError as correction:
             if a.dry:
                 raise
             prompt += ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε από τον έλεγχο σύνταξης: '
                        f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
             raw = call_astra(prompt)
-            prose = decode_editorial(raw, moves, event, payload, news, packet)
+            prose = decode_editorial(raw, moves, event, payload, news, packet, audit)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
         if not a.dry and isinstance(exc, ValueError) and 'raw' in locals():
             failed = folder / 'editor-failed'
@@ -936,6 +1075,7 @@ def main(argv=None):
             sha = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
             receipt = {'status': 'review_only', 'issue': a.issue, 'session': payload['report_date'],
                        'editor_requested': [MODEL, PROVIDER, EFFORT], 'pdf_gate': 'passed',
+                       'news_none_for': (audit or {}).get('news_none_for', []),
                        'source_payload_sha256': hashlib.sha256(frozen).hexdigest(),
                        'hashes': {p.name: sha(p) for p in sorted(draft.iterdir())}}
             (draft / 'receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')

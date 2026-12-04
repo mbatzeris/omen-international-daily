@@ -48,7 +48,14 @@ class DailyRehearsal(unittest.TestCase):
                             reading='Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}', us_head='Η εικόνα στις ΗΠΑ',
                             us_paras=['Οι κλάδοι κινήθηκαν μεικτά.', 'Ο Dow ενισχύθηκε.'],
                             eu_head='Η εικόνα στην Ευρώπη', eu_para='Οι δείκτες κινήθηκαν ανοδικά.',
-                            comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.')
+                            comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.',
+                            overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+            safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
+                    for c in write_daily.cause_conditions(payload)]
+            if safe:
+                tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+                response['reading'] += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe))
+                                        + tail + ' {news:none}')
             with patch.object(write_daily, 'call_astra', return_value=json.dumps(response)) as editor:
                 if damage:
                     with self.assertRaisesRegex(ValueError, 'hash'):

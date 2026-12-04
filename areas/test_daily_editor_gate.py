@@ -24,6 +24,16 @@ class EditorResult(NamedTuple):
     candidate: dict | None = None
 
 
+def declare(payload, reading):
+    """Append one administrative line naming every Π9 trigger with {news:none}."""
+    safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
+            for c in write_daily.cause_conditions(payload)]
+    if safe:
+        tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+        reading += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + tail + ' {news:none}')
+    return reading
+
+
 class DailyEditorGateTests(unittest.TestCase):
     def setUp(self):
         self.raw_payload = SOURCE.read_bytes()
@@ -34,6 +44,7 @@ class DailyEditorGateTests(unittest.TestCase):
             us_paras=['Ο Nasdaq υποχώρησε.', 'Ο Dow ενισχύθηκε.'],
             eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Υποχώρησαν οι κύριοι δείκτες.',
             comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.',
+            overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.',
         )
 
     def test_unsupported_absence_of_news_is_not_an_editorial_fallback(self):
@@ -63,7 +74,7 @@ class DailyEditorGateTests(unittest.TestCase):
         result = self.run_editor(dry=False)
         candidate = result.candidate
         assert candidate is not None
-        raw = json.dumps(self.draft)
+        raw = json.dumps(dict(self.draft, reading=declare(self.payload, self.draft['reading'])))
         write_daily.check_release_editorial(raw, self.payload, candidate)
         for changed in (dict(candidate, headline='Αλλαγμένος τίτλος'), dict(candidate, watch=[])):
             with self.assertRaisesRegex(ValueError, 'does not match'):
@@ -88,6 +99,7 @@ class DailyEditorGateTests(unittest.TestCase):
             merged = self.draft | (changes or {})
             if '{news:' not in merged.get('reading', ''):
                 merged['reading'] += '\n{news:none}'
+            merged['reading'] = declare(self.payload, merged['reading'])
             model = json.dumps(merged, ensure_ascii=False)
             with (patch.object(write_daily, 'OUT', Path(tmp)),
                   patch.object(write_daily, 'call_astra', return_value=model) as astra,
@@ -254,14 +266,18 @@ class HolidayCommodityGateTests(unittest.TestCase):
         self.moves = write_daily.market_moves(self.payload)
         self.draft = dict(
             headline=HEADLINE,
-            reading='Η συνεδρίαση δεν ήταν ενιαία.\n{market:us-spx-low}\nΟι κλάδοι κινήθηκαν μεικτά.\n{news:none}',
+            reading=('Η συνεδρίαση δεν ήταν ενιαία.\n{market:us-spx-low}\nΟι κλάδοι κινήθηκαν μεικτά.\n'
+                     'Το Brent κινήθηκε ανοδικά {news:none}\nΟ Euro STOXX 50, η Nvidia, ο κλάδος τεχνολογίας '
+                     'και τα υλικά κινήθηκαν χωρίς δημοσιευμένη αιτία {news:none}'),
             us_head='Μεικτή εικόνα', us_paras=['Ο Dow ενισχύθηκε.', 'Ο Nasdaq υποχώρησε.'],
             eu_head='Άνοδος στην Ευρώπη', eu_para='Οι δείκτες ενισχύθηκαν.',
             comm_head='Άνοδος στο πετρέλαιο',
-            comm_para='Η ενότητα κινήθηκε μεικτά.\n{market:comm-brent}')
+            comm_para='Η ενότητα κινήθηκε μεικτά.\n{market:comm-brent}',
+            overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
 
     def decode(self, **changes):
         prose = dict(self.draft, **changes)
+        prose['reading'] = declare(self.payload, prose['reading'])
         return write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False), self.moves, '', self.payload)
 
     def test_holiday_label_still_feeds_brent_and_wti_to_the_editor_prompt(self):
@@ -271,8 +287,9 @@ class HolidayCommodityGateTests(unittest.TestCase):
             (folder / f'daily-{HOLIDAY}.json').write_text(json.dumps(self.payload, ensure_ascii=False),
                                                           encoding='utf-8')
             stdout, stderr = io.StringIO(), io.StringIO()
+            declared = dict(self.draft, reading=declare(self.payload, self.draft['reading']))
             with (patch.object(write_daily, 'OUT', Path(tmp)),
-                  patch.object(write_daily, 'call_astra', return_value=json.dumps(self.draft)) as astra,
+                  patch.object(write_daily, 'call_astra', return_value=json.dumps(declared)) as astra,
                   redirect_stdout(stdout), redirect_stderr(stderr)):
                 status = write_daily.main(['--issue', HOLIDAY, '--dry'])
         self.assertEqual(status, 0, stderr.getvalue())
@@ -322,7 +339,7 @@ class HolidayCommodityGateTests(unittest.TestCase):
 
     def test_small_swing_does_not_require_a_day_low_reference(self):
         payload = dict(self.payload, spx_day_low={'value': 7_150.0, 'prior_close': 7_200.78, 'pct': -0.7})
-        prose = dict(self.draft, reading='Η συνεδρίαση δεν ήταν ενιαία.\n{news:none}')
+        prose = dict(self.draft, reading=declare(payload, 'Η συνεδρίαση δεν ήταν ενιαία.\n{news:none}'))
         write_daily.decode_editorial(json.dumps(prose, ensure_ascii=False),
                                      write_daily.market_moves(payload), '', payload)
 
@@ -354,10 +371,11 @@ class NewsCauseGateTests(unittest.TestCase):
             write_daily.check_cause(self.prose(), self.payload(), self.PACKET)
 
     def test_sourced_cause_passes_and_renders_the_attribution(self):
-        reading = 'Η κίνηση είχε δημόσια αιτία.\n{news:rigzone-1}'
+        reading = ('Το Brent ανέβηκε μετά τις επιθέσεις στον Κόλπο {news:rigzone-1}\n'
+                   'Οι αποδόσεις του δεκαετούς ακολούθησαν την ίδια αιτία {news:rigzone-1}')
         write_daily.check_cause(self.prose(reading), self.payload(), self.PACKET)
         text = write_daily.render_editorial(self.prose(reading), self.MOVES, '', write_daily.news_refs(self.PACKET))
-        self.assertIn('Σύμφωνα με Rigzone (01/12 23:07): Oil Surges as Middle East Risks Intensify.', text['reading'])
+        self.assertIn('(Rigzone, 01/12 23:07)', text['reading'])
 
     def test_empty_packet_requires_the_declared_source_check(self):
         empty = {'items': [], 'feeds': [{'name': 'Rigzone', 'status': 'ok'}]}
@@ -365,17 +383,18 @@ class NewsCauseGateTests(unittest.TestCase):
         silent['reading'] = 'Οι πηγές ελέγχθηκαν.'
         with self.assertRaisesRegex(ValueError, 'Π9'):
             write_daily.check_cause(silent, self.payload(), empty)
-        prose = self.prose('Οι πηγές ελέγχθηκαν.\n{news:none}')
+        prose = self.prose('Το Brent και οι αποδόσεις του δεκαετούς κινήθηκαν χωρίς δημοσιευμένη αιτία.\n{news:none}')
         write_daily.check_cause(prose, self.payload(), empty)
         text = write_daily.render_editorial(prose, self.MOVES, '', write_daily.news_refs(empty))
         self.assertIn('Έλεγχος πηγών: Rigzone — δεν βρέθηκε δημοσιευμένη αιτία.', text['reading'])
 
     def test_moves_below_the_thresholds_need_no_cause(self):
-        write_daily.check_cause(self.prose(), self.payload('+1,20%', '+3 μ.β.'), self.PACKET)
+        write_daily.check_cause(self.prose('Η συνεδρίαση κύλησε ήρεμα {news:rigzone-1}'),
+                               self.payload('+1,20%', '+3 μ.β.'), self.PACKET)
 
     def test_inline_greek_cause_renders_short_attribution(self):
         reading = 'Το Brent ανέβηκε μετά τις επιθέσεις κοντά στα Στενά του Ορμούζ {news:rigzone-1}'
-        write_daily.check_cause(self.prose(reading), self.payload(), self.PACKET)
+        write_daily.check_cause(self.prose(reading), self.payload(ten='+1 μ.β.'), self.PACKET)
         text = write_daily.render_editorial(self.prose(reading), self.MOVES, '', write_daily.news_refs(self.PACKET))
         self.assertEqual(text['reading'],
                          'Το Brent ανέβηκε μετά τις επιθέσεις κοντά στα Στενά του Ορμούζ (Rigzone, 01/12 23:07).')
@@ -522,3 +541,119 @@ class ForwardEventsFactsTest(unittest.TestCase):
     def test_forward_block_defaults_when_nothing_is_scheduled(self):
         self.assertEqual(write_daily.forward_block({'issue_date': '2026-12-04'}),
                          'Κανένα προγραμματισμένο γεγονός.')
+
+
+class OvernightCodeTests(unittest.TestCase):
+    """R1: futures and Asia carry codes with their quote time, never in session paragraphs."""
+
+    PAYLOAD = {'overnight': [
+        {'code': 'fut-nq', 'label': 'Nasdaq 100', 'pct': -2.19, 'time': '07:29', 'status': 'live', 'age_min': 20},
+        {'code': 'asia-kospi', 'label': 'Kospi', 'pct': -3.93, 'time': '07:19', 'status': 'live', 'age_min': 30}]}
+    SHORTS = {'{market:fut-nq}': '−2,19%', '{market:asia-kospi}': '−3,93%'}
+
+    def test_full_clause_carries_the_quote_time(self):
+        moves = write_daily.overnight_moves(self.PAYLOAD)
+        self.assertEqual(moves['{market:fut-nq}'], 'Τα συμβόλαια του Nasdaq 100 υποχωρούσαν κατά 2,19% (07:29)')
+        self.assertEqual(moves['{market:asia-kospi}'], 'Ο Kospi υποχωρούσε κατά 3,93% (07:19)')
+
+    def test_stale_or_missing_quotes_get_no_code(self):
+        stale = {'overnight': [dict(self.PAYLOAD['overnight'][0], age_min=181)]}
+        self.assertEqual(write_daily.overnight_moves(stale), {})
+        self.assertEqual(write_daily.overnight_shorts(stale), {})
+        self.assertEqual(write_daily.overnight_moves({'overnight': [{'code': 'fut-nq', 'pct': None}]}), {})
+
+    def test_overnight_code_is_rejected_in_session_paragraphs(self):
+        for field in ('us_paras', 'eu_para', 'comm_para'):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, 'outside its section'):
+                    write_daily.inline_market('Ο Nasdaq {market:fut-nq} υποχώρησε.', field, 'us', self.SHORTS)
+
+    def test_overnight_field_accepts_only_futures_and_asia(self):
+        text = write_daily.inline_market('Ο Kospi {market:asia-kospi} υποχώρησε.', 'overnight', 'overnight', self.SHORTS)
+        self.assertEqual(text, 'Ο Kospi (−3,93%) υποχώρησε.')
+        with self.assertRaisesRegex(ValueError, 'futures/Asia'):
+            write_daily.inline_market('Ο Nasdaq {market:us-nasdaq} υποχώρησε.', 'overnight', 'overnight',
+                                      self.SHORTS | {'{market:us-nasdaq}': '+0,34%'})
+
+
+class FreeHeadlineTests(unittest.TestCase):
+    MOVES = {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'}
+    SHORTS = {'{market:fut-nq}': '−2,19%', '{market:us-spx}': '+0,06%', '{market:sec-us-technology}': '+1,84%'}
+
+    def test_free_sentence_renders_an_inline_overnight_code(self):
+        rendered = write_daily.render_headline(
+            'Τεχνητή νοημοσύνη υπό πίεση: τα futures του Nasdaq 100 {market:fut-nq} μετά το OpenAI',
+            self.MOVES, self.SHORTS)
+        self.assertIn('(−2,19%)', rendered)
+        self.assertTrue(8 <= len(rendered.split()) <= 14)
+
+    def test_sector_codes_and_more_than_two_codes_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'not allowed'):
+            write_daily.render_headline('Η τεχνολογία οδήγησε την αγορά μετά την ανακοίνωση '
+                                        '{market:sec-us-technology} της εταιρείας', self.MOVES, self.SHORTS)
+        with self.assertRaisesRegex(ValueError, 'one or two'):
+            write_daily.render_headline('Ο S&P 500 {market:us-spx}, ο Nasdaq {market:us-nasdaq} και τα '
+                                        'futures του Nasdaq 100 {market:fut-nq} κινήθηκαν αντίθετα σήμερα',
+                                        self.MOVES, self.SHORTS | {'{market:us-nasdaq}': '+0,34%'})
+
+    def test_free_sentence_respects_the_word_bounds(self):
+        with self.assertRaisesRegex(ValueError, '8–14'):
+            write_daily.render_headline('Futures {market:fut-nq} πτώση', self.MOVES, self.SHORTS)
+
+    def test_legacy_form_still_passes(self):
+        self.assertEqual(write_daily.render_headline('{market:us-spx} — ήρεμη συνεδρίαση', self.MOVES),
+                         'Ο S&P 500 ενισχύθηκε κατά 0,06% — ήρεμη συνεδρίαση')
+
+
+class PerMoveCauseTests(unittest.TestCase):
+    """R2: each triggered move needs its own line naming the instrument and a news code."""
+
+    PAYLOAD = {'comm_rows': [['ΕΜΠΟΡΕΥΜΑΤΑ'], ['Brent', '94,79 $ (01/12)', '90,44 $ (28/11)', '+4,81%']],
+               'rates_rows': [['ΑΠΟΔΟΣΕΙΣ'], ['10ετές', '5,06% (01/12)', '4,93% (27/11)', '+1 μ.β.']],
+               'sectors_us': [['Technology', 1.84], ['Communication Services', -1.75]],
+               'overnight': [{'code': 'fut-nq', 'label': 'Nasdaq 100', 'pct': -2.19, 'time': '07:29',
+                              'status': 'live', 'age_min': 20},
+                             {'code': 'asia-kospi', 'label': 'Kospi', 'pct': -3.93, 'time': '07:19',
+                              'status': 'live', 'age_min': 30}]}
+    PACKET = {'items': [{'id': 'bbg-8', 'feed': 'Bloomberg Markets', 'athens': '04/12 00:25',
+                         'title': 'Stocks Slide as OpenAI Report Revives Payoff Fears'}],
+              'feeds': [{'name': 'Bloomberg Markets', 'status': 'ok'}]}
+
+    def prose(self, reading):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                    reading=reading, us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'],
+                    eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.', comm_head='Άνοδος στο πετρέλαιο',
+                    comm_para='Το Brent ανέβηκε.', overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+
+    def test_oil_cause_alone_leaves_the_other_moves_unexplained(self):
+        reading = 'Το Brent ανέβηκε μετά την είδηση {news:bbg-8}'
+        with self.assertRaisesRegex(ValueError, 'futures ≥1%'):
+            write_daily.check_cause(self.prose(reading), self.PAYLOAD, self.PACKET)
+
+    def test_each_condition_needs_its_own_line(self):
+        reading = ('Το Brent ανέβηκε μετά την είδηση {news:bbg-8}\n'
+                   'Τα futures του Nasdaq 100 υποχώρησαν {news:bbg-8}\n'
+                   'Ο Kospi υποχώρησε {news:bbg-8}\n'
+                   'Η τεχνολογία ενισχύθηκε {news:bbg-8}')
+        with self.assertRaisesRegex(ValueError, 'επικοινωνίες'):
+            write_daily.check_cause(self.prose(reading), self.PAYLOAD, self.PACKET)
+
+    def test_declaration_is_recorded_in_the_audit(self):
+        reading = ('Το Brent ανέβηκε {news:bbg-8}\nΤα futures υποχώρησαν {news:bbg-8}\n'
+                   'Ο Kospi υποχώρησε {news:bbg-8}\n'
+                   'Η τεχνολογία και οι επικοινωνίες κινήθηκαν χωρίς δημοσιευμένη αιτία {news:none}')
+        audit = {}
+        write_daily.check_cause(self.prose(reading), self.PAYLOAD, self.PACKET, audit)
+        self.assertTrue(any('τεχνολογ' in label for label in audit['news_none_for']))
+        self.assertTrue(any('επικοινωνί' in label for label in audit['news_none_for']))
+
+
+class SectorStemTests(unittest.TestCase):
+    def test_genitive_sector_name_passes_the_identity_gate(self):
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Η άνοδος των υλικών '
+                     '{market:sec-us-materials} ξεχώρισε.', us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'],
+                     eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.', comm_head='Άνοδος στο πετρέλαιο',
+                     comm_para='Το Brent ανέβηκε.', overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', shorts={'{market:sec-us-materials}': '+1,20%'})
+        self.assertIn('(+1,20%)', text['reading'])
