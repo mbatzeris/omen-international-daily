@@ -99,7 +99,7 @@ class DailyEditorGateTests(unittest.TestCase):
             if not dry and result == 0:
                 receipt = json.loads((candidate / 'receipt.json').read_text())
                 self.assertEqual(receipt['status'], 'review_only')
-                self.assertEqual(receipt['editor_requested'], ['deepseek-v4.1-flash', 'opencode-go', 'max'])
+                self.assertEqual(receipt['editor_requested'], ['gpt-6.2-sol', 'openai-codex', 'high'])
                 self.assertEqual(receipt['source_payload_sha256'], hashlib.sha256(initial).hexdigest())
                 self.assertEqual(receipt['pdf_gate'], 'passed')
                 self.assertTrue((candidate / f'omen-daily-{ISSUE}.pdf').is_file())

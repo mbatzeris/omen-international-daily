@@ -24,9 +24,9 @@ from unicodedata import combining, normalize
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'outputs'
 PDF_PY = '/home/hermes/projects/morning-briefing/.venv/bin/python'
-MODEL = 'deepseek-v4.1-flash'
-PROVIDER = 'opencode-go'
-EFFORT = 'max'
+MODEL = 'gpt-6.2-sol'
+PROVIDER = 'openai-codex'
+EFFORT = 'high'
 TEXT_FIELDS = ('headline', 'reading', 'us_head', 'eu_head', 'eu_para', 'comm_head', 'comm_para')
 INDEX_MOVES = {
     'S&P 500': ('us-spx', 'Ο S&P 500'),

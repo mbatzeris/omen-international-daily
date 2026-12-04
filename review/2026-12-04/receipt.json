@@ -1,0 +1,18 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-04",
+  "session": "2026-12-03",
+  "editor_requested": [
+    "deepseek-v4.1-flash",
+    "opencode-go",
+    "max"
+  ],
+  "pdf_gate": "passed",
+  "source_payload_sha256": "6c66fec12d01cefcb21d0cce382875289bd5157b5fe8563c89dfdb06ddb95bab",
+  "hashes": {
+    "daily-2026-12-04.json": "069b7bcda0ed8bf106ccab37d9d6c7099d01420b8c2f8e7b1ea0779c04797bc1",
+    "editor-prompt.txt": "05fa3f54a1589cfe6cfa22f27238f7d5729d3af0f7615bb8cafb1a8c1d50b451",
+    "editor-response.txt": "a600c583f7af6b29d38e1c4f75d55a1b4d617d5cfb3375fa289f8879c3e1c641",
+    "omen-daily-2026-12-04.pdf": "6667e8a531bec504ef70e87703fa25aee6d7245459d47cbb250eace7d3ee1522"
+  }
+}

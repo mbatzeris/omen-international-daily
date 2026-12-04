@@ -38,7 +38,7 @@ class DispatchGate(unittest.TestCase):
         (editor / 'editor-response.txt').write_text('example', encoding='utf-8')
         (editor / 'editor-prompt.txt').write_text('example', encoding='utf-8')
         dump(editor / 'receipt.json', {'status': 'review_only', 'issue': ISSUE,
-             'session': SESSION, 'editor_requested': ['deepseek-v4.1-flash', 'opencode-go', 'max'],
+             'session': SESSION, 'editor_requested': ['gpt-6.2-sol', 'openai-codex', 'high'],
              'pdf_gate': 'passed', 'source_payload_sha256': hashlib.sha256(first.read_bytes()).hexdigest(),
              'hashes': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in editor.iterdir()}})
 
