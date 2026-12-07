@@ -11,7 +11,7 @@ is declared in the packet, and an empty packet is written as empty.
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import html
@@ -76,13 +76,29 @@ def parse_feed(name: str, body: bytes, fetched_at: datetime) -> list[dict]:
     return out
 
 
+def window_start_for(window_end: datetime) -> datetime:
+    """Six hours before the last completed NYSE close (U2).
+
+    Monday editions start on Friday 17:00 Athens, so the Friday close, the
+    payrolls and the weekend wraps stay in the packet; holidays follow the
+    exchange calendar instead of a fixed 30-hour lookback.
+    """
+    from daily_data_pull import completed
+    sessions = completed('NYSE', window_end)
+    session_day = sessions[-1] if isinstance(sessions[-1], date) else date.fromisoformat(str(sessions[-1]))
+    close = datetime.combine(session_day, time(16, 0), tzinfo=ZoneInfo('America/New_York'))
+    return close.astimezone(ATHENS) - timedelta(hours=6)
+
+
 def collect(issue: str, out_dir: Path, hours: int = 30, until_now: bool = False) -> dict:
     day = date.fromisoformat(issue)
     fetched_at = datetime.now(ATHENS)
     # The cron stamps its edition at 08:45 Athens: by default the window ends
     # there, so a later review run cannot leak post-cutoff news into the draft.
     window_end = fetched_at if until_now else min(fetched_at, datetime.combine(day, datetime.min.time(), ATHENS).replace(hour=8, minute=45))
-    window_start = window_end - timedelta(hours=hours)
+    window_start = window_start_for(window_end)
+    span_hours = (window_end - window_start).total_seconds() / 3600
+    limit = max(MAX_ITEMS, int(-(-MAX_ITEMS * span_hours // 30)))
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = out_dir / 'news'
     raw_dir.mkdir(exist_ok=True)
@@ -121,13 +137,13 @@ def collect(issue: str, out_dir: Path, hours: int = 30, until_now: bool = False)
         seen.add(key)
         per_feed[item['feed']] = per_feed.get(item['feed'], 0) + 1
         kept.append(item)
-        if len(kept) == MAX_ITEMS:
+        if len(kept) == limit:
             break
     for n, item in enumerate(kept, 1):
         item['id'] = f'{SLUGS[item["feed"]]}-{n}'
     ok = [f for f in feeds if f['status'] == 'ok']
     packet = {'schema': 1, 'issue': day.isoformat(), 'fetched_at': fetched_at.isoformat(),
-              'window': {'start': window_start.isoformat(), 'hours': hours,
+              'window': {'start': window_start.isoformat(), 'hours': round(span_hours, 1),
                          'end': fetched_at.isoformat()},
               'feeds': feeds, 'items': kept,
               'status': 'ok' if ok and len(ok) == len(feeds) else ('partial' if ok else 'failed')}

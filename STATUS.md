@@ -1,5 +1,15 @@
 # Status
 
+## 2026-12-07 — U1/U2 (Alfred review)
+- Cause of the 07/12 08:40 failure, reproduced with the same payload: `WRITER FAILED: reading: use a
+  standalone reference rather than writing a measurement` — the editor typed a measurement in free prose
+  and the production writer has no field-targeted correction, so both attempts were rejected. The stale
+  bundle (07:00, no futures) was a second defect.
+- U1: the 08:40 job always rebuilds the bundle from its fresh snapshot, refuses a snapshot older than
+  20 minutes, and the receipt records the snapshot name/time/sha256.
+- U2: the news window starts six hours before the last completed NYSE close (Monday → Friday 17:00 Athens),
+  with MAX_ITEMS scaled for longer windows. Tests 194 OK.
+
 ## 2026-12-07 — live re-run from the 08:40 snapshot
 - The 08:40 job failed and used the 07:00 bundle. Rebuilt with the branch pipeline from snapshot
   084026: 3 pages 96/91/80, one editor call (186.7 s), CHECK OK. Late run, not dispatched.
