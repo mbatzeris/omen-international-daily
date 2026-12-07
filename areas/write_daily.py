@@ -889,8 +889,11 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     stray = [line for line in lines['reading'] + lines['overnight']
              + [l for p in prose['us_paras'] for l in p.splitlines()]
              + prose['eu_para'].splitlines() + prose['comm_para'].splitlines()
-             if '{news:none}' in line and 'vix' not in fold(line) and not any(
-                 any(name in fold(line) for name in c['names']) for c in conditions)]
+             if '{news:none}' in line and not any(
+                 any(name in fold(line) for name in c['names']) for c in conditions)
+             and not ('vix' in fold(line) and not any(
+                 any(name in fold(line) for name in c['names']) for c in conditions
+                 if not c['label'].startswith('χρυσός')))]
     unmatched = list(dict.fromkeys(stray))
     if missing:
         where = ', '.join(dict.fromkeys(missing_fields))
