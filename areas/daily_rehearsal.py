@@ -6,7 +6,9 @@ This entry point has no live mode and cannot authorize distribution.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 from datetime import date, datetime, time
 from pathlib import Path
@@ -72,7 +74,7 @@ def with_calendar(payload: dict, checked: dict) -> dict:
 
 
 def run(payload_file: Path, market_file: Path, calendar_file: Path, out: Path, *,
-        as_of: datetime | None = None) -> Path:
+        as_of: datetime | None = None, extra_notes: dict | None = None) -> Path:
     frozen = payload_file.read_bytes()
     payload = json.loads(frozen)
     issue = date.fromisoformat(payload['issue_date'])
@@ -111,14 +113,20 @@ def run(payload_file: Path, market_file: Path, calendar_file: Path, out: Path, *
     news_src = payload_file.parent / 'news.json'
     packet = json.loads(news_src.read_bytes()) if news_src.exists() else {'items': [], 'feeds': []}
     save(out / 'news.json', packet | {'issue': issue.isoformat(), 'session': session})
-    if editor.main(['--issue', issue.isoformat(), '--attempt-dir', str(out)]):
-        raise ValueError('editor or rendered PDF failed')
+    editor_err = io.StringIO()
+    with contextlib.redirect_stderr(editor_err):
+        status = editor.main(['--issue', issue.isoformat(), '--attempt-dir', str(out)])
+    if status:
+        raise ValueError('editor or rendered PDF failed: ' + editor_err.getvalue().strip()[-240:])
     review = out / 'editor-review'
     editor.check_release_editorial((review / 'editor-response.txt').read_text(encoding='utf-8'),
                                    edition, json.loads((review / payload_file.name).read_bytes()),
                                    news=editor.news_refs(packet), packet=packet)
+    notes = dict(extra_notes or {})
+    if as_of is not None:
+        notes['review_late'] = True
     return dispatch.record_release(out, issue.isoformat(), session, datetime.now(calendar.ATHENS),
-                                   live=False, notes={'review_late': True} if as_of is not None else None)
+                                   live=False, notes=notes or None)
 
 
 def main() -> int:

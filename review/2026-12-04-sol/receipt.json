@@ -1,0 +1,18 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-04",
+  "session": "2026-12-03",
+  "editor_requested": [
+    "gpt-6.2-sol",
+    "openai-codex",
+    "high"
+  ],
+  "pdf_gate": "passed",
+  "source_payload_sha256": "6c66fec12d01cefcb21d0cce382875289bd5157b5fe8563c89dfdb06ddb95bab",
+  "hashes": {
+    "daily-2026-12-04.json": "72aedb5068e1d7c2bf912be81beb3d71fd5de85f7832fbaf5ac9e7a9a0102dd1",
+    "editor-prompt.txt": "59e7a5d6d988e42b0c800065745773566536336abb5e33123dfc1efc996d1e08",
+    "editor-response.txt": "d6e3033d67cbda6879a1366e87724d6210aca8834e166a025d3e1d5069367820",
+    "omen-daily-2026-12-04.pdf": "b5b2bcc2ebe003719bb9d08eb525e9856682f2ae9471c4bf8afe4c1dc77c23c8"
+  }
+}

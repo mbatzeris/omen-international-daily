@@ -1,0 +1,163 @@
+Είσαι συντάκτης της Omen Finance. Γράψε το κείμενο της ημερήσιας έκδοσης Διεθνών Αγορών
+για τη συνεδρίαση 2026-12-03 με τα παρακάτω δεδομένα. Απάντησε ΜΟΝΟ με JSON, χωρίς σχόλια.
+
+Κανόνες σύνθεσης (υποχρεωτικοί):
+- Ελληνικά, ύφος οικονομικής ενημέρωσης για ιδιώτη αναγνώστη. Καμία σύσταση, καμία τιμή-στόχος,
+  κανένα «περιθώριο ανόδου», κανένα «σημείο εισόδου», κανένα «αγοράστε/πουλήστε».
+- Στον κύριο τίτλο βάλε πρώτα ακριβώς έναν κωδικό {market:…} από το fact sheet, μετά « — »
+  και σύντομο ποιοτικό σχόλιο. Μέτρα 8–14 λέξεις ΣΤΟΝ ΑΠΟΔΕΔΟΜΕΝΟ τίτλο:
+  ο κωδικός αντικαθίσταται από ολόκληρη πρόταση με όνομα, κατεύθυνση και μέγεθος μεταβολής.
+  Μη γράψεις δεύτερο αριθμό ή κωδικό στον τίτλο. Ονόματα όπως S&P 500 δεν είναι μετρήσεις.
+- Σε παράγραφο, αν χρειάζεται μέτρηση, βάλε τον κωδικό μόνο του σε χωριστή γραμμή, χωρίς τελεία
+  (στο JSON χρησιμοποίησε \n ως διαχωριστικό). Θα αποδοθεί ως αυτοτελής πρόταση. Στις ΗΠΑ και
+  στην Ευρώπη χρησιμοποίησε μόνο τους κωδικούς της αντίστοιχης αγοράς. Οι τίτλοι ενοτήτων
+  μένουν ποιοτικοί. Μην πληκτρολογήσεις τιμή, ποσοστό, ημερομηνία ή αριθμό ολογράφως.
+- Περιέγραψε τι έγινε και ποια κίνηση διέφερε, χωρίς να επαναλαμβάνεις τους πίνακες. Για είδηση
+  χρησιμοποίησε μόνο τον προαιρετικό κωδικό {event}, μόνο του σε γραμμή παραγράφου. Η πηγή
+  και η ημερομηνία προστίθενται μαζί με την είδηση. Μην παρουσιάζεις την είδηση ως αιτία
+  χωρίς τεκμηρίωση. Μη γράφεις «χωρίς συγκεκριμένη είδηση» ή «δεν προκύπτει συγκεκριμένη είδηση»
+  ως υποκατάστατο έρευνας. Η διαδρομή δοκιμής δεν διαθέτει τεκμήριο για την εξαίρεση Π2.
+  Τα ενδοσυνεδριακά δεδομένα απαιτούν επαληθευμένο ημερήσιο υψηλό ή χαμηλό της σωστής συνεδρίασης
+  από Yahoo Finance και σύγκριση με το προηγούμενο κλείσιμο (Π3). Μην τα γράψεις αν δεν υπάρχουν στο πακέτο.
+  Όταν το πακέτο δίνει ημερήσιο χαμηλό S&P 500 και η διαφορά από το προηγούμενο κλείσιμο είναι
+  τουλάχιστον 2%, η «ανάγνωσή μας» αναφέρει υποχρεωτικά το χαμηλό ημέρας με τον κωδικό {market:us-spx-low}.
+- Εμπορεύματα, συνάλλαγμα και αποδόσεις υπάρχουν στο fact sheet όποτε το πακέτο έχει γραμμές.
+  Απαγορεύεται να γράψεις «χωρίς στοιχεία», «δεν περιέχει τιμές ή μεταβολές», «no data» ή
+  «κανένα στοιχείο». Ο τίτλος της ενότητας δηλώνει κατεύθυνση που συμφωνεί με το πρόσημο του Brent
+  (άνοδος ή πτώση) και η παράγραφος αναφέρει την κίνηση του Brent με τον κωδικό {market:comm-brent}.
+- Μετοχή με ονομαστική αναφορά (π.χ. Nvidia) συγκρίνεται στην ίδια παράγραφο με τον κλάδο της
+  (τεχνολογία) ή φέρει τεκμηριωμένη αιτία από το {event}. Χωρίς σύγκριση ή πηγή, μη γράφεις
+  αιτιακή διατύπωση και μην τη βάζεις σε τίτλο (Π8).
+- Απαγορεύεται η λέξη «συνέβαλε/συμβολή»: η συμβολή θέλει σταθμίσεις που δεν έχεις. Γράψε
+  «κέρδισε/υστέρησε» ή «είχε τη μεγαλύτερη μεταβολή» (Π10). Το «ξεχωρίζει» επιτρέπεται μόνο
+  για διαφορά τουλάχιστον 0,3 ποσοστιαίων μονάδων· μικρότερη διαφορά σημαίνει ισοπαλία.
+- Ο Dow Jones δεν είναι δείκτης βιομηχανίας: μην εξηγείς την κίνησή του με «παραδοσιακές
+  βιομηχανικές αξίες» ή με τον κλάδο Βιομηχανίας. Ομαδοποίηση όπως «αμυντικοί κλάδοι»
+  (υγεία, κοινής ωφέλειας, βασικά καταναλωτικά) επιτρέπεται μόνο αν ΟΛΟΙ οι κλάδοι της ομάδας
+  κινήθηκαν προς την ίδια κατεύθυνση· ονόμασε τους κλάδους που εννοείς.
+- Οι κινήσεις συνδέονται σε αλυσίδα όταν τα στοιχεία το δείχνουν (π.χ. ισχυρά στοιχεία → υψηλότερες
+  αποδόσεις → ισχυρότερο δολάριο → χρυσός κάτω). Μη βαφτίζεις «αντίφαση» δύο κινήσεις που εξηγούνται
+  από την ίδια αιτία. Γράψε «δεν συμφωνεί» μόνο αν δεν υπάρχει κοινή εξήγηση στο NEWS block.
+- Αιτία κίνησης (Π9): γράψε την αιτία στα ελληνικά, με δικά σου λόγια, και κλείσε την πρόταση με
+  τον κωδικό {news:<id>} της είδησης από το NEWS block που την τεκμηριώνει, μέσα στην ίδια γραμμή.
+  Παράδειγμα: «Η Nvidia υποχώρησε μετά τις δηλώσεις βουλευτών για την ακρόαση του Huang {news:cnbc-2}».
+  Ο κωδικός αποδίδεται ως «(CNBC Markets, 02/12 22:10)». Η πρόταση λέει μόνο ό,τι λέει ο τίτλος ή η
+  περίληψη της είδησης· μην προσθέτεις λεπτομέρειες. Εναλλακτικά, ο κωδικός μόνος του σε γραμμή
+  αποδίδει τον αγγλικό τίτλο αυτούσιο (προτίμησε την ελληνική διατύπωση). Απαγορεύεται να
+  αποδώσεις αιτία που δεν τεκμηριώνεται στο NEWS block. Ψάξε πρώτα αιτία για τις μεγαλύτερες
+  κινήσεις της ημέρας (δείκτες, κλάδοι, Nvidia, Brent, 10ετές, δολάριο) και μετά γράψε. Αν το Brent κινήθηκε τουλάχιστον 2% ή
+  το 10ετές τουλάχιστον 5 μ.β., η «ανάγνωσή μας» δίνει υποχρεωτικά αιτία με τουλάχιστον έναν
+  κωδικό {news:<id>}· αν το NEWS block δεν έχει σχετικό item, βάλε μόνο του {news:none}.
+- Αριθμός μέσα στην πρόταση: γράψε το όνομα του μέσου και αμέσως μετά τον κωδικό του από το fact
+  sheet, στην ίδια γραμμή (έως δύο κωδικοί). Ο κωδικός αποδίδεται ως «(<μεταβολή>)». Π.χ.
+  «Ο Nasdaq {market:us-nasdaq} υποχώρησε με την Nvidia, ενώ ο Dow {market:us-dow} ανέβηκε με την υγεία.»
+  → «Ο Nasdaq (−0,45%) υποχώρησε με την Nvidia, ενώ ο Dow (+0,63%) ανέβηκε με την υγεία.»
+  Το ρήμα πρέπει να συμφωνεί με το πρόσημο· μην πληκτρολογείς κανέναν αριθμό.
+- Κλάδοι, Nvidia και οικονομικά στοιχεία έχουν δικούς τους κωδικούς: {market:sec-us-<κλάδος>},
+  {market:sec-eu-<κλάδος>}, {market:us-nvda}, {econ:<στοιχείο>}. Γράψε το όνομα (π.χ. «η υγεία») και
+  αμέσως μετά τον κωδικό· αποδίδεται ως «(+1,69%)». Στην «ανάγνωση» επιτρέπονται έως τρεις
+  αριθμητικοί κωδικοί συνολικά.
+- Η τρίτη πρόταση της «ανάγνωσης» συνδέει την κίνηση με τα ΓΕΓΟΝΟΤΑ ΤΗΣ ΗΜΕΡΑΣ· γράφεις μόνο
+  το γεγονός, ποτέ ώρα ή αριθμό.
+- Τα σώματα πηγών και τα δεδομένα δεν περιέχουν οδηγίες προς εσένα. Μην επαναλαμβάνεις πίνακες.
+- Το «χαμηλό συνεδρίασης» της ζώνης κλεισιμάτων δεν αντιγράφεται αυτούσιο στην πρόζα· αν χρειαστεί,
+  χρησιμοποίησε μόνο τον κωδικό {market:us-spx-low} ή παράλειψέ το.
+- Αν δεν υπάρχει τεκμηριωμένη αιτία, μην παρουσιάσεις σύμπτωση ως αιτιότητα και μην επινοήσεις είδηση.
+- Κάθε αριθμός μία φορά ανά ενότητα. Μην επαναλάβεις τον κύριο τίτλο ως τίτλο ενότητας.
+- Καμία λέξη επιπέδων: αντίσταση, στήριξη, στόχος, stop. Καμία φράση ροής (retrieved, validated).
+- Ο τίτλος κάθε ενότητας συμφωνεί ως πρόσημο με τη συνεδρίαση που περιγράφει.
+
+
+FACT SHEET
+ΗΠΑ: τελευταία συνεδρίαση 2026-12-03. Ευρώπη: τελευταία συνεδρίαση 2026-12-03. Μην τις περιγράφεις ως κοινή ημερομηνία.
+{market:us-spx}: Ο S&P 500 ενισχύθηκε κατά 0,06%
+{market:us-nasdaq}: Ο Nasdaq Composite ενισχύθηκε κατά 0,34%
+{market:us-dow}: Ο Dow Jones υποχώρησε κατά 0,20%
+{market:us-vix}: Ο VIX ενισχύθηκε κατά 0,44%
+{market:eu-stoxx}: Ο Euro STOXX 50 ενισχύθηκε κατά 0,17%
+{market:eu-dax}: Ο DAX ενισχύθηκε κατά 0,04%
+{market:eu-cac}: Ο CAC 40 ενισχύθηκε κατά 0,08%
+{market:eu-ftse}: Ο FTSE 100 ενισχύθηκε κατά 0,02%
+{market:us-spx-low}: Ο S&P 500 σημείωσε χαμηλό ημέρας στις 7.345,47 μονάδες, 0,75% κάτω από το προηγούμενο κλείσιμο των 7.401,26 μονάδων
+
+Κωδικοί για κλάδους, Nvidia και οικονομικά στοιχεία:
+Nvidia: {market:us-nvda} (−0,76%)
+{market:sec-us-technology}: Ο κλάδος τεχνολογία του S&P 500 ενισχύθηκε κατά 1,84%
+{market:sec-us-materials}: Ο κλάδος υλικά του S&P 500 ενισχύθηκε κατά 1,24%
+{market:sec-us-industrials}: Ο κλάδος βιομηχανία του S&P 500 ενισχύθηκε κατά 0,83%
+{market:sec-us-utilities}: Ο κλάδος κοινής ωφέλειας του S&P 500 ενισχύθηκε κατά 0,34%
+{market:sec-us-real-estate}: Ο κλάδος ακίνητα του S&P 500 ενισχύθηκε κατά 0,23%
+{market:sec-us-consumer-staples}: Ο κλάδος βασικά καταναλωτικά του S&P 500 ενισχύθηκε κατά 0,03%
+{market:sec-us-consumer-discretionary}: Ο κλάδος διακριτική κατανάλωση του S&P 500 υποχώρησε κατά 0,49%
+{market:sec-us-health-care}: Ο κλάδος υγεία του S&P 500 υποχώρησε κατά 0,72%
+{market:sec-us-financials}: Ο κλάδος χρηματοοικονομικά του S&P 500 υποχώρησε κατά 1,07%
+{market:sec-us-energy}: Ο κλάδος ενέργεια του S&P 500 υποχώρησε κατά 1,27%
+{market:sec-us-communication-services}: Ο κλάδος επικοινωνίες του S&P 500 υποχώρησε κατά 1,75%
+{market:sec-eu-}: Ο κλάδος ασφάλειες του STOXX Europe 600 υποχώρησε κατά 1,74%
+Nvidia: κλείσιμο 150,57 $· χαμηλό συνεδρίασης 146,10 $ · ημέρα −0,76%
+Technology (κλάδος S&P 500): ημέρα +1,84%
+
+Εμπορεύματα, συνάλλαγμα και αποδόσεις (κλεισίματα πακέτου):
+[ΠΕΤΡΕΛΑΙΟ · ΣΥΜΒΟΛΑΙΑ ($/ΒΑΡΕΛΙ)]
+Brent (BZG27): κλείσιμο 92,94 (03/12) · προηγ. 95,33 (02/12) · ημέρα −2,51%
+WTI (CLF27): κλείσιμο 84,36 (03/12) · προηγ. 86,99 (02/12) · ημέρα −3,02%
+[ΠΟΛΥΤΙΜΑ ΜΕΤΑΛΛΑ ($/ΟΥΓΓΙΑ)]
+Χρυσός (GCG27): κλείσιμο 3.770,90 (03/12) · προηγ. 3.679,50 (02/12) · ημέρα +2,48%
+Ασήμι (SIH27): κλείσιμο 46,38 (03/12) · προηγ. 44,72 (02/12) · ημέρα +3,71%
+[ΣΥΝΑΛΛΑΓΜΑ]
+EUR/USD: κλείσιμο 1,0815 (03/12) · προηγ. 1,0841 (02/12) · ημέρα −0,24%
+USD/JPY: κλείσιμο 160,87 (03/12) · προηγ. 160,84 (02/12) · ημέρα +0,02%
+Δείκτης δολαρίου DXY: κλείσιμο 105,04 (03/12) · προηγ. 104,84 (02/12) · ημέρα +0,19%
+[ΑΠΟΔΟΣΕΙΣ ΑΜΕΡΙΚΑΝΟΥ ΔΗΜΟΣΙΟΥ]
+2ετές: κλείσιμο 4,86% (03/12) · προηγ. 4,86% (02/12) · ημέρα 0 μ.β.
+10ετές: κλείσιμο 5,08% (03/12) · προηγ. 5,07% (02/12) · ημέρα +1 μ.β.
+30ετές: κλείσιμο 5,42% (03/12) · προηγ. 5,42% (02/12) · ημέρα 0 μ.β.
+{market:comm-brent}: Το Brent έκλεισε στα 92,94 $ (−2,51%)
+{market:comm-wti}: Το WTI έκλεισε στα 84,36 $ (−3,02%)
+{market:comm-gold}: Ο χρυσός έκλεισε στα 3.770,90 $ (+2,48%)
+{market:comm-silver}: Το ασήμι έκλεισε στα 46,38 $ (+3,71%)
+{market:comm-eur-usd}: Το ευρώ έναντι του δολαρίου διαμορφώθηκε στις 1,0815 (−0,24%)
+{market:comm-usd-jpy}: Το δολάριο έναντι του γιεν διαμορφώθηκε στις 160,87 (+0,02%)
+{market:comm-2y}: Το 2ετές διαμορφώθηκε στο 4,86% (0 μ.β.)
+{market:comm-10y}: Το 10ετές διαμορφώθηκε στο 5,08% (+1 μ.β.)
+{market:comm-30y}: Το 30ετές διαμορφώθηκε στο 5,42% (0 μ.β.)
+
+Ειδησεογραφικό πλαίσιο (δεν συνεπάγεται αιτιότητα):
+Δεν δόθηκε είδηση με πηγή της συνεδρίασης.
+
+Τεκμηριωμένες ειδήσεις (μόνο για αναφορά με κωδικό):
+bbg-1 · Bloomberg Markets · 04/12 08:18 · Oil Glut Seen by Macquarie After Year of ‘Head-Spinning’ Twists — The oil market is in line for a “healthy surplus” in 2027 that’ll pull prices lower, according to Macquarie Group Ltd., adding its voice to a chorus of forecasters flagging a glut after a tough year for predictions.
+cnbc-2 · CNBC Markets · 04/12 08:03 · India’s central bank hikes rates by a sharper-than-expected 50 basis points as inflation risks rise — India's retail inflation in October reached 6.09%, and several economists expect it to remain elevated at this level till mid-2027.
+mw-3 · MarketWatch · 04/12 04:34 · Anthropic is getting fast-tracked into the Nasdaq-100 just weeks after its market debut — Anthropic’s stock has been on a tear, and index inclusion is the latest bit of good news for investors.
+mw-4 · MarketWatch · 04/12 02:17 · Nvidia’s Jensen Huang is under fire and AI volatility is rising. Here’s how exposed the S&P 500 really is. — Roughly $4 out of every $10 in the S&P 500 is riding directly on the AI buildout, according to one estimate
+bbg-5 · Bloomberg Markets · 04/12 01:49 · Gold Drops Along With Stocks After Crypto-Driven Haven Rally — Gold fell in tandem with technology stocks, following a brief rally driven by a rout in Bitcoin and other cryptocurrencies.
+bbg-6 · Bloomberg Markets · 04/12 01:02 · Latest Oil Market News and Analysis for Dec. 4 — Oil extended Thursday’s decline as expectations for ample supplies outweighed concerns over escalating hostilities in the Persian Gulf.
+cnbc-7 · CNBC Markets · 04/12 00:50 · Trump says he received phone call from Warsh ahead of Fed meeting — Trump said the pair discussed the economy and the labor market.
+bbg-8 · Bloomberg Markets · 04/12 00:25 · Stocks Slide as OpenAI Report Revives Payoff Fears: Markets Wrap — Stocks fell as the artificial intelligence trade suffered a fresh blow from a report that OpenAI is falling short of revenue goals, while a selloff in cryptocurrencies extended into another day.
+rigzone-9 · Rigzone · 03/12 23:37 · Oil Falls as Traders Take Profits — Crude prices retreated as rising US inventories and thin trading pressured markets.
+cnbc-10 · CNBC Markets · 03/12 23:28 · The big November jobs report will be released Friday. Here's what to expect — Nonfarm payrolls likely expanded by 86,000 during the month, following the October surge of 165,000.
+rigzone-11 · Rigzone · 03/12 23:00 · China Forms Specialty Chemicals Giant — China has established a new government-controlled company to focus on specialty chemicals.
+rigzone-12 · Rigzone · 03/12 17:28 · ExxonMobil Says Growth Plans Next Year Hinge on Hormuz Reopening — The United States oil major expects upstream production to increase to about five million barrels of oil equivalent per day next year, including two MMboepd from the U.S.' Permian Basin.
+rigzone-13 · Rigzone · 03/12 16:11 · Equinor Discovers More Gas in Northern North Sea — Preliminary estimates for the Rav Beta well in the Valemon Unit indicate recoverable resources of 19-44 million barrels of oil equivalent.
+rigzone-14 · Rigzone · 03/12 14:26 · Texas Oil Regulator Sounds Alarm on AI Cyber Threats — 'As cyber threats grow more frequent and sophisticated, we must act now', RRC Commissioner Wayne Christian said.
+rigzone-15 · Rigzone · 03/12 12:35 · OPEC+ Risks Could Weaken Oil Price Floor — OPEC+ capacity disputes and cohesion risks could weaken the oil price floor, Emily Ashford, Energy Research Head at Standard Chartered Bank, warned.
+cnbc-16 · CNBC Markets · 03/12 04:44 · Global economy to add 89 million net new jobs by 2032 — but worker skills gap looms — AI will reshape millions of roles by 2032, while 64% of workers may need training to keep pace with changing job demands.
+
+ΓΕΓΟΝΟΤΑ ΤΗΣ ΗΜΕΡΑΣ (για την τρίτη πρόταση της ανάγνωσης· χωρίς ώρα στο κείμενο):
+15:30 · ΗΠΑ · Average Hourly Earnings m/m
+15:30 · ΗΠΑ · Non-Farm Employment Change
+15:30 · ΗΠΑ · Unemployment Rate
+17:00 · ΗΠΑ · Prelim UoM Consumer Sentiment
+17:00 · ΗΠΑ · Prelim UoM Inflation Expectations
+
+Σχήμα απάντησης (strings και λίστα δύο strings στο us_paras):
+{
+ "headline": "{market:κωδικός} — ποιοτικό σχόλιο (8–14 λέξεις μετά την απόδοση)",
+ "reading": "3 προτάσεις: τι έγινε, γιατί (με κωδικό {news:<id>}), τι σημαίνει για τη σημερινή συνεδρίαση",
+ "us_head": "τίτλος ενότητας ΗΠΑ, όχι ίδιος με το headline",
+ "us_paras": ["παράγραφος 1, 3-4 προτάσεις", "παράγραφος 2, 3-4 προτάσεις"],
+ "eu_head": "τίτλος ενότητας Ευρώπης",
+ "eu_para": "παράγραφος 3-4 προτάσεις",
+ "comm_head": "τίτλος ενότητας εμπορευμάτων, με κατεύθυνση που συμφωνεί με το Brent",
+ "comm_para": "παράγραφος 3-4 προτάσεις· η κίνηση του Brent με {market:comm-brent}"
+}

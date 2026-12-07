@@ -1,0 +1,203 @@
+{
+ "schema": 1,
+ "issue": "2026-12-04",
+ "fetched_at": "2026-12-04T10:58:59.077301+02:00",
+ "window": {
+  "start": "2026-12-03T02:45:00+02:00",
+  "hours": 30,
+  "end": "2026-12-04T10:58:59.077301+02:00"
+ },
+ "feeds": [
+  {
+   "name": "CNBC Markets",
+   "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+   "slug": "cnbc",
+   "fetched_at": "2026-12-04T10:58:59.077301+02:00",
+   "status": "ok",
+   "http": 200,
+   "bytes": 20379,
+   "sha256": "43e6bd0edcc7726c8f67c39ed1b6aebf3ba386c33e276ffcc86344ad4306f9ae",
+   "items": 30
+  },
+  {
+   "name": "MarketWatch",
+   "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+   "slug": "mw",
+   "fetched_at": "2026-12-04T10:58:59.077301+02:00",
+   "status": "ok",
+   "http": 200,
+   "bytes": 8508,
+   "sha256": "acb3eed5bdcf7af295e1b4e2aaa07ce433b761fbe6954280bf51d64d9724e3bc",
+   "items": 10
+  },
+  {
+   "name": "Bloomberg Markets",
+   "url": "https://feeds.bloomberg.com/markets/news.rss",
+   "slug": "bbg",
+   "fetched_at": "2026-12-04T10:58:59.077301+02:00",
+   "status": "ok",
+   "http": 200,
+   "bytes": 15034,
+   "sha256": "9890020ca6fed4e99050dc5078598d773c4500da0da9d5c266d01877b0458ad8",
+   "items": 20
+  },
+  {
+   "name": "Rigzone",
+   "url": "https://www.rigzone.com/news/rss/rigzone_latest.aspx",
+   "slug": "rigzone",
+   "fetched_at": "2026-12-04T10:58:59.077301+02:00",
+   "status": "ok",
+   "http": 200,
+   "bytes": 9215,
+   "sha256": "3d1d0bc2b3e366856c0f917857371c70b9925ef1daa4199225f8d25499be3c2d",
+   "items": 20
+  }
+ ],
+ "items": [
+  {
+   "feed": "Bloomberg Markets",
+   "title": "Oil Glut Seen by Macquarie After Year of ‘Head-Spinning’ Twists",
+   "url": "https://www.bloomberg.com/news/articles/2026-12-04/oil-glut-seen-by-macquarie-as-banks-line-up-to-flag-2027-surplus",
+   "published": "2026-12-04T06:18:31+00:00",
+   "athens": "04/12 08:18",
+   "excerpt": "The oil market is in line for a “healthy surplus” in 2027 that’ll pull prices lower, according to Macquarie Group Ltd., adding its voice to a chorus of forecasters flagging a glut after a tough year for predictions.",
+   "id": "bbg-1"
+  },
+  {
+   "feed": "CNBC Markets",
+   "title": "India’s central bank hikes rates by a sharper-than-expected 50 basis points as inflation risks rise",
+   "url": "https://www.cnbc.com/2026/12/04/rbi-india-rates-economy-inflation.html",
+   "published": "2026-12-04T06:03:37+00:00",
+   "athens": "04/12 08:03",
+   "excerpt": "India's retail inflation in October reached 6.09%, and several economists expect it to remain elevated at this level till mid-2027.",
+   "id": "cnbc-2"
+  },
+  {
+   "feed": "MarketWatch",
+   "title": "Anthropic is getting fast-tracked into the Nasdaq-100 just weeks after its market debut",
+   "url": "https://www.marketwatch.com/story/anthropic-is-getting-fast-tracked-into-the-nasdaq-100-just-weeks-after-its-market-debut-f235a13e?mod=mw_rss_topstories",
+   "published": "2026-12-04T02:34:00+00:00",
+   "athens": "04/12 04:34",
+   "excerpt": "Anthropic’s stock has been on a tear, and index inclusion is the latest bit of good news for investors.",
+   "id": "mw-3"
+  },
+  {
+   "feed": "MarketWatch",
+   "title": "Nvidia’s Jensen Huang is under fire and AI volatility is rising. Here’s how exposed the S&P 500 really is.",
+   "url": "https://www.marketwatch.com/story/nvidias-jensen-huang-is-battling-to-defend-his-stewardship-over-the-ai-ecosystem-and-heres-how-exposed-the-s-p-500-really-is-d5330984?mod=mw_rss_topstories",
+   "published": "2026-12-04T00:17:00+00:00",
+   "athens": "04/12 02:17",
+   "excerpt": "Roughly $4 out of every $10 in the S&P 500 is riding directly on the AI buildout, according to one estimate",
+   "id": "mw-4"
+  },
+  {
+   "feed": "Bloomberg Markets",
+   "title": "Gold Drops Along With Stocks After Crypto-Driven Haven Rally",
+   "url": "https://www.bloomberg.com/news/articles/2026-12-03/gold-holds-gain-as-ai-driven-crypto-rout-revives-haven-demand",
+   "published": "2026-12-03T23:49:51+00:00",
+   "athens": "04/12 01:49",
+   "excerpt": "Gold fell in tandem with technology stocks, following a brief rally driven by a rout in Bitcoin and other cryptocurrencies.",
+   "id": "bbg-5"
+  },
+  {
+   "feed": "Bloomberg Markets",
+   "title": "Latest Oil Market News and Analysis for Dec. 4",
+   "url": "https://www.bloomberg.com/news/articles/2026-12-03/latest-oil-market-news-and-analysis-for-dec-4",
+   "published": "2026-12-03T23:02:34+00:00",
+   "athens": "04/12 01:02",
+   "excerpt": "Oil extended Thursday’s decline as expectations for ample supplies outweighed concerns over escalating hostilities in the Persian Gulf.",
+   "id": "bbg-6"
+  },
+  {
+   "feed": "CNBC Markets",
+   "title": "Trump says he received phone call from Warsh ahead of Fed meeting",
+   "url": "https://www.cnbc.com/2026/12/03/trump-says-he-received-phone-call-from-warsh-ahead-of-fed-meeting.html",
+   "published": "2026-12-03T22:50:01+00:00",
+   "athens": "04/12 00:50",
+   "excerpt": "Trump said the pair discussed the economy and the labor market.",
+   "id": "cnbc-7"
+  },
+  {
+   "feed": "Bloomberg Markets",
+   "title": "Stocks Slide as OpenAI Report Revives Payoff Fears: Markets Wrap",
+   "url": "https://www.bloomberg.com/news/articles/2026-12-03/stock-market-today-dow-s-p-live-updates",
+   "published": "2026-12-03T22:25:57+00:00",
+   "athens": "04/12 00:25",
+   "excerpt": "Stocks fell as the artificial intelligence trade suffered a fresh blow from a report that OpenAI is falling short of revenue goals, while a selloff in cryptocurrencies extended into another day.",
+   "id": "bbg-8"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "Oil Falls as Traders Take Profits",
+   "url": "https://www.rigzone.com/news/wire/oil_falls_as_traders_take_profits-03-dec-2026-185235-article/?rss=true",
+   "published": "2026-12-03T21:37:31+00:00",
+   "athens": "03/12 23:37",
+   "excerpt": "Crude prices retreated as rising US inventories and thin trading pressured markets.",
+   "id": "rigzone-9"
+  },
+  {
+   "feed": "CNBC Markets",
+   "title": "The big November jobs report will be released Friday. Here's what to expect",
+   "url": "https://www.cnbc.com/2026/12/03/jobs-report-november-2026-expectation.html",
+   "published": "2026-12-03T21:28:10+00:00",
+   "athens": "03/12 23:28",
+   "excerpt": "Nonfarm payrolls likely expanded by 86,000 during the month, following the October surge of 165,000.",
+   "id": "cnbc-10"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "China Forms Specialty Chemicals Giant",
+   "url": "https://www.rigzone.com/news/wire/china_forms_specialty_chemicals_giant-03-dec-2026-185233-article/?rss=true",
+   "published": "2026-12-03T21:00:00+00:00",
+   "athens": "03/12 23:00",
+   "excerpt": "China has established a new government-controlled company to focus on specialty chemicals.",
+   "id": "rigzone-11"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "ExxonMobil Says Growth Plans Next Year Hinge on Hormuz Reopening",
+   "url": "https://www.rigzone.com/news/exxonmobil_says_growth_plans_next_year_hinge_on_hormuz_reopening-03-dec-2026-185231-article/?rss=true",
+   "published": "2026-12-03T15:28:54+00:00",
+   "athens": "03/12 17:28",
+   "excerpt": "The United States oil major expects upstream production to increase to about five million barrels of oil equivalent per day next year, including two MMboepd from the U.S.' Permian Basin.",
+   "id": "rigzone-12"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "Equinor Discovers More Gas in Northern North Sea",
+   "url": "https://www.rigzone.com/news/equinor_discovers_more_gas_in_northern_north_sea-03-dec-2026-185230-article/?rss=true",
+   "published": "2026-12-03T14:11:07+00:00",
+   "athens": "03/12 16:11",
+   "excerpt": "Preliminary estimates for the Rav Beta well in the Valemon Unit indicate recoverable resources of 19-44 million barrels of oil equivalent.",
+   "id": "rigzone-13"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "Texas Oil Regulator Sounds Alarm on AI Cyber Threats",
+   "url": "https://www.rigzone.com/news/texas_oil_regulator_sounds_alarm_on_ai_cyber_threats-03-dec-2026-185228-article/?rss=true",
+   "published": "2026-12-03T12:26:57+00:00",
+   "athens": "03/12 14:26",
+   "excerpt": "'As cyber threats grow more frequent and sophisticated, we must act now', RRC Commissioner Wayne Christian said.",
+   "id": "rigzone-14"
+  },
+  {
+   "feed": "Rigzone",
+   "title": "OPEC+ Risks Could Weaken Oil Price Floor",
+   "url": "https://www.rigzone.com/news/opec_risks_could_weaken_oil_price_floor-03-dec-2026-185227-article/?rss=true",
+   "published": "2026-12-03T10:35:54+00:00",
+   "athens": "03/12 12:35",
+   "excerpt": "OPEC+ capacity disputes and cohesion risks could weaken the oil price floor, Emily Ashford, Energy Research Head at Standard Chartered Bank, warned.",
+   "id": "rigzone-15"
+  },
+  {
+   "feed": "CNBC Markets",
+   "title": "Global economy to add 89 million net new jobs by 2032 — but worker skills gap looms",
+   "url": "https://www.cnbc.com/2026/12/03/global-economy-jobs-skills-gap.html",
+   "published": "2026-12-03T02:44:30+00:00",
+   "athens": "03/12 04:44",
+   "excerpt": "AI will reshape millions of roles by 2032, while 64% of workers may need training to keep pace with changing job demands.",
+   "id": "cnbc-16"
+  }
+ ],
+ "status": "ok"
+}

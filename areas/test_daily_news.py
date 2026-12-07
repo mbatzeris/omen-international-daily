@@ -76,5 +76,27 @@ class NewsPacketTests(unittest.TestCase):
             self.assertEqual(packet['status'], 'ok')
 
 
+    def test_keywords_cover_jobs_earnings_and_hearings(self):
+        for title in ('ADP private payrolls miss estimates', 'Salesforce shares sink on weak guidance',
+                      'Huang faces Senate hearing over chips', 'European shares rally as argenx soars'):
+            self.assertTrue(daily_news.KEYWORDS.search(title), title)
+
+    def test_one_feed_cannot_fill_the_packet(self):
+        now = datetime.now(ZoneInfo('UTC'))
+        many = ''.join(f"<item><title>Stocks headline {n}</title><link>https://ex.com/{n}</link>"
+                       f"<pubDate>{format_datetime(now - timedelta(minutes=n))}</pubDate></item>" for n in range(20))
+        body = f'<?xml version="1.0"?><rss><channel>{many}</channel></rss>'.encode()
+
+        class Resp:
+            status_code, content = 200, body
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(daily_news.requests, 'get', return_value=Resp()):
+            packet = daily_news.collect(date.today().isoformat(), Path(tmp), until_now=True)
+        per_feed = {}
+        for item in packet['items']:
+            per_feed[item['feed']] = per_feed.get(item['feed'], 0) + 1
+        self.assertTrue(per_feed and max(per_feed.values()) <= daily_news.PER_FEED)
+
+
 if __name__ == '__main__':
     unittest.main()

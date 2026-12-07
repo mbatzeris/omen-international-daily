@@ -1,5 +1,52 @@
 # Status
 
+## 2026-12-07 — U1/U2 (Alfred review)
+- Cause of the 07/12 08:40 failure, reproduced with the same payload: `WRITER FAILED: reading: use a
+  standalone reference rather than writing a measurement` — the editor typed a measurement in free prose
+  and the production writer has no field-targeted correction, so both attempts were rejected. The stale
+  bundle (07:00, no futures) was a second defect.
+- U1: the 08:40 job always rebuilds the bundle from its fresh snapshot, refuses a snapshot older than
+  20 minutes, and the receipt records the snapshot name/time/sha256.
+- U2: the news window starts six hours before the last completed NYSE close (Monday → Friday 17:00 Athens),
+  with MAX_ITEMS scaled for longer windows. Tests 194 OK.
+
+## 2026-12-07 — live re-run from the 08:40 snapshot
+- The 08:40 job failed and used the 07:00 bundle. Rebuilt with the branch pipeline from snapshot
+  084026: 3 pages 96/91/80, one editor call (186.7 s), CHECK OK. Late run, not dispatched.
+
+## 2026-12-04 — Round 5 (R19)
+- Each news source renders next to the claim it supports; declarations keep their full stop. Tests
+  188 OK. r5 edition: 3 pages 99/98/88, 265.1 s, CHECK OK.
+
+## 2026-12-04 — Round 4 (R17/R18)
+- Contract-tagged rows now create the Brent/gold/10Y conditions (they were dead); every {news:none}
+  is aggregated or recorded; coded lines must close a complete sentence; corrections carry the cause
+  lines to preserve. Tests 186 OK. r4 edition: 3 pages 99/98/86, 270.5 s, CHECK OK.
+
+## 2026-12-04 — Round 3 (review)
+- Region-scoped Π9 (US vs EU fields), overnight cause in the reading, one aggregated declaration per
+  paragraph, number gate (≥2 US codes, ≥1 EU), field-targeted corrections with per-call timing and a
+  420 s stop. Tests 182 OK. R16 edition: 3 pages 99/96/86, 217.7 s, CHECK OK — review/2026-12-04-r3/.
+
+## 2026-12-04 — Round 2 (review)
+- Π9 per move (Brent/10Y/gold/indices/Nvidia/sectors/futures/Asia) with visible declarations; overnight
+  codes with quote times; free Greek headline with 1–2 codes; Greek calendar with forecasts; 3-page flow
+  with fill gate. Tests 177 OK. R9 edition: 3 pages 99/93/88, 294 s, CHECK OK — review/2026-12-04-r2/.
+
+## 2026-12-04 — analyst upgrade (review pending)
+- Branch `ermis-analyst-upgrade` (PR pending, no merge). Writer now: Greek cause sentences with
+  inline source tags, causal chains instead of a daily fake contradiction, cause-first search across
+  indices/sectors/Nvidia/Brent/yields, and snippets from the news packet.
+- Inline codes: market values inside sentences «(<change>)» with identity/direction/region gates;
+  sector, Nvidia and econ codes ({market:sec-…}, {market:us-nvda}, {econ:…}) feed the prose.
+- Π9 extended: cause required for ≥1% index moves, ≥3% hero stock, ≥1.5% sector extremes, on top of
+  Brent ≥2% and 10Y ≥5bp; the reading always cites a news item or declares {news:none}.
+- News: wider keywords, 7 items/feed and 24 total, excerpts to the writer; feed health script added.
+- ADP actuals from the official release (PR Newswire) with FF consensus; forward events of the day
+  are given to the writer for the reading's third sentence.
+- Tests: 163 daily (was 141); full suite has the two pre-existing institutional-PDF errors (present on
+  main@82d16ee too).
+
 ## 2026-12-02 — standing 4-page template (Omen reference 02/12/2026)
 - The daily edition is now the 4-page reference layout: p1 cover/watch/US · p2
   econ actuals + S&P sector chart + Europe&Asia · p3 index table + STOXX chart +

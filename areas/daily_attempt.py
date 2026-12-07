@@ -1,7 +1,8 @@
 """Scheduled International Markets collection and review; never dispatch a PDF."""
 import json
+from hashlib import sha256
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -12,6 +13,12 @@ from make_daily import EU_SECT, latest_known_curve
 
 ROOT = data.ROOT
 VENUES = ('XNYS', 'XNAS', 'SX5E', 'XETR', 'XPAR', 'XLON')
+STALE_SNAPSHOT = timedelta(minutes=20)
+
+
+def snapshot_is_stale(now: datetime, started_at: str, limit: timedelta = STALE_SNAPSHOT) -> bool:
+    """U1: a snapshot older than 20 minutes cannot seed the 08:40 edition."""
+    return now - datetime.fromisoformat(started_at) > limit
 
 
 def session_note(issue: date) -> str:
@@ -50,6 +57,8 @@ def main() -> int:
         bundle = ROOT / 'work/review-inputs' / str(issue)
         calendar = bundle / 'calendar.json'
         reasons = hold_reasons(issue, snap, calendar)
+        if snapshot_is_stale(now, snap['started_at']):
+            reasons.append(f'Το στιγμιότυπο είναι παλιότερο από 20 λεπτά ({snap["started_at"]}).')
         if any('Yahoo Finance' in r for r in reasons):
             # One bounded retry: Yahoo occasionally serves a bad FX bar or a
             # wrong metadata record on the first request of the morning.
@@ -59,10 +68,10 @@ def main() -> int:
             reasons = hold_reasons(issue, snap, calendar)
         payload = bundle / f'daily-{issue}.json'
         evidence = bundle / f'market-evidence-{issue}.json'
-        if not reasons and not (payload.is_file() and evidence.is_file()):
-            # Self-heal: the 07:00 preparation may have failed even though the
-            # 08:40 snapshot is complete. Build the bundle now from this
-            # snapshot (extras and news already live in the bundle).
+        if not reasons:
+            # U1: always rebuild the bundle from the 08:40 snapshot. The 07:00
+            # bundle may be complete but stale (no futures); reusing it silently
+            # was the 07/12 incident.
             import subprocess
             bundle.mkdir(parents=True, exist_ok=True)
             inputs_path = bundle / 'inputs.json'
@@ -76,7 +85,7 @@ def main() -> int:
             if run.returncode != 0:
                 detail = ' '.join(line for line in run.stderr.splitlines()
                                   if 'Warning' not in line and '_prepare_regular_market_times' not in line)
-                reasons.append('Το πακέτο τιμών δεν χτίστηκε από το snapshot των 08:40: ' + detail[:200])
+                reasons.append('Το πακέτο τιμών δεν χτίστηκε από το snapshot του 08:40: ' + detail[:200])
             else:
                 print(f'{title} — Το πακέτο τιμών χτίστηκε επιτόπου από το snapshot των 08:40.')
         if reasons:
@@ -92,10 +101,12 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 - a news failure is declared, never invented
             print(f'news packet unavailable: {" ".join(str(exc).split())[:200]}')
         dispatch._curve_only_treasury(json.loads(evidence.read_bytes()))
+        snapshot_note = {'snapshot': snap_path.name, 'snapshot_at': snap['started_at'],
+                         'snapshot_sha256': sha256(snap_path.read_bytes()).hexdigest()}
         work = ROOT / 'work/edition-attempts'
         work.mkdir(parents=True, exist_ok=True)
         out = Path(mkdtemp(prefix='review-', dir=work)) / str(issue)
-        run(payload, evidence, calendar, out)
+        run(payload, evidence, calendar, out, extra_notes=snapshot_note)
         print(f'{title} — Ο έλεγχος έκδοσης ολοκληρώθηκε χωρίς αποστολή PDF.')
     except (KeyError, OSError, TypeError, ValueError) as exc:
         reason = ' '.join(str(exc).split()).replace('MEDIA:', '')[:320]

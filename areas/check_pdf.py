@@ -74,6 +74,22 @@ def check_tiles(page):
 
 
 
+def fill_ratio(page, index, pymupdf):
+    """Share of the body frame the page actually fills (R8): text and drawings inside the band."""
+    height = page.rect.height
+    top = 96.6 if index == 0 else 65.4
+    bottom = height - 51.0
+    spans = [pymupdf.Rect(s['bbox']) for b in page.get_text('dict')['blocks']
+             for l in b.get('lines', []) for s in l['spans'] if s['text'].strip()]
+    boxes = [r for r in spans if r.y0 >= top - 1 and r.y1 <= bottom + 1]
+    boxes += [d['rect'] for d in page.get_drawings()
+              if d['rect'].y0 >= top - 1 and d['rect'].y1 <= bottom + 1]
+    if not boxes:
+        return 0.0
+    used = max(r.y1 for r in boxes) - top
+    return max(0.0, min(1.0, used / (bottom - top)))
+
+
 def main(argv=None):
     import pymupdf
     args = (argv if argv is not None else sys.argv[1:])
@@ -84,8 +100,12 @@ def main(argv=None):
     doc = pymupdf.open(pdf)
     text = '\n'.join(pg.get_text() for pg in doc)
     fails = []
-    if doc.page_count != 4:
-        fails.append(f'page count {doc.page_count} != 4')
+    if doc.page_count not in (3, 4):
+        fails.append(f'page count {doc.page_count} not in 3–4')
+    fills = [fill_ratio(pg, i, pymupdf) for i, pg in enumerate(doc)]
+    for i, ratio in enumerate(fills[:-1], 1):
+        if ratio < 0.5:
+            fails.append(f'p{i} only {ratio:.0%} full')
     if not doc.page_count or not check_tiles(doc[0]):
         fails.append('cover requires six populated and aligned tiles (3 × 2) with correct directional rules')
     pages = [' '.join(pg.get_text().split()) for pg in doc]
@@ -109,6 +129,23 @@ def main(argv=None):
                     positions.append(pos)
             if not positions or min(positions) < 0 or positions != sorted(positions):
                 fails.append(f'p{i} required sections missing or out of order')
+    elif len(pages) == 3:
+        lines = [' '.join(line.split()) for line in text.splitlines()]
+        positions, missing = [], []
+        for label in (name for group in REQUIRED for name in group):
+            optional = label.startswith('OPTIONAL:')
+            name = label.split(':', 1)[1] if optional else label
+            def found(j, name=name):
+                if name == 'ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ':
+                    return any(' '.join(lines[j:j + n]) == name for n in (1, 2, 3))
+                return lines[j] == name or (name != 'ΗΠΑ' and lines[j].startswith(name + ' '))
+            pos = next((j for j in range(len(lines)) if found(j)), -1)
+            if pos < 0 and not optional:
+                missing.append(name)
+            elif pos >= 0:
+                positions.append(pos)
+        if missing or positions != sorted(positions):
+            fails.append(f'3-page edition: required sections missing or out of order {missing}')
     body = ' '.join(page.replace(FOOTER, '', 1) for page in pages)
     if DISCLOSURE in pages[-1]:
         body = body.replace(DISCLOSURE, '', 1)
@@ -138,7 +175,8 @@ def main(argv=None):
         for f in fails[:20]:
             print(' -', f)
         return 1
-    print(f'CHECK OK · {doc.page_count} pages · no overflow · no overlap · disclosure present')
+    fill_note = ' · '.join(f'p{i + 1} {r:.0%}' for i, r in enumerate(fills))
+    print(f'CHECK OK · {doc.page_count} pages · no overflow · no overlap · disclosure present · {fill_note}')
     return 0
 
 
