@@ -890,3 +890,24 @@ class LoneDeclarationTests(unittest.TestCase):
                                             '', write_daily.news_refs(packet))
         self.assertNotIn('. .', text['reading'])
         self.assertTrue(text['reading'].endswith('.'))
+
+
+class VixExemptionTests(unittest.TestCase):
+    """Owner decision 07/12: the VIX is exempt from Π9 and from «χωρίς αιτία» declarations."""
+
+    def payload(self, vix='+17,39%'):
+        return {'index_rows': [['ΗΠΑ · ΚΛΕΙΣΙΜΟ 04/12', '', '', ''],
+                               ['VIX', '21,67', vix, '—']]}
+
+    def test_a_large_vix_move_creates_no_condition(self):
+        labels = [c['label'] for c in write_daily.cause_conditions(self.payload())]
+        self.assertFalse(any('VIX' in label for label in labels))
+
+    def test_a_vix_declaration_is_not_collected_as_unmatched(self):
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Ο VIX ενισχύθηκε απότομα {news:none}', us_head='ΗΠΑ',
+                     us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                     comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        audit = {}
+        write_daily.check_cause(prose, self.payload(), {'items': [], 'feeds': []}, audit)
+        self.assertEqual(audit.get('news_none_unmatched'), [])

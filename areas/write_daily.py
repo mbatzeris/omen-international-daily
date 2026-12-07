@@ -56,6 +56,10 @@ OVERNIGHT_SUBJECTS = {'fut-es': ('Τα συμβόλαια του S&P 500', True)
 OVERNIGHT_MAX_AGE = 180  # minutes; older quotes get no code (R1)
 INDEX_CAUSE_NAMES = {'S&P 500': ('s&p 500', 's&p'), 'Nasdaq Composite': ('nasdaq',),
                      'Dow Jones': ('dow',), 'Euro STOXX 50': ('euro stoxx', 'stoxx')}
+# A volatility index moves by double digits as a matter of course; demanding a news cause for it
+# would force arbitrary attributions. Owner decision (07/12/2026): VIX is exempt from Π9 and from
+# the «χωρίς δημοσιευμένη αιτία» declaration.
+EXEMPT_CAUSE = {'VIX'}
 COMM_BRENT_REF = '{market:comm-brent}'
 # A commodity section that asserts absence while the table carries quotes is a factual error.
 COMM_ABSENCE = re.compile(
@@ -123,6 +127,8 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   βιομηχανικές αξίες» ή με τον κλάδο Βιομηχανίας. Ομαδοποίηση όπως «αμυντικοί κλάδοι»
   (υγεία, κοινής ωφέλειας, βασικά καταναλωτικά) επιτρέπεται μόνο αν ΟΛΟΙ οι κλάδοι της ομάδας
   κινήθηκαν προς την ίδια κατεύθυνση· ονόμασε τους κλάδους που εννοείς.
+- Ο VIX είναι δείκτης μεταβλητότητας: οι μεγάλες ποσοστιαίες μεταβολές είναι η φύση του. Μην του
+  αποδίδεις αιτία και μη βάζεις {news:none} για την κίνησή του· αρκεί η αναφορά της μεταβολής.
 - Οι κινήσεις συνδέονται σε αλυσίδα όταν τα στοιχεία το δείχνουν (π.χ. ισχυρά στοιχεία → υψηλότερες
   αποδόσεις → ισχυρότερο δολάριο → χρυσός κάτω). Μη βαφτίζεις «αντίφαση» δύο κινήσεις που εξηγούνται
   από την ίδια αιτία. Γράψε «δεν συμφωνεί» μόνο αν δεν υπάρχει κοινή εξήγηση στο NEWS block.
@@ -796,6 +802,8 @@ def cause_conditions(payload: dict) -> list[dict]:
                 (gold := percent_value(row[-1])) is not None and abs(gold) >= 2:
             add('χρυσός ≥2%', ('χρυσ',), ('comm_para', 'reading', 'headline'), 'του χρυσού')
     for row in payload.get('index_rows') or []:
+        if (row or [''])[0] in EXEMPT_CAUSE:
+            continue
         names = INDEX_CAUSE_NAMES.get((row or [''])[0])
         value = percent_value(row[2]) if len(row) > 2 else None
         if names and value is not None and abs(value) >= 1:
@@ -881,7 +889,7 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     stray = [line for line in lines['reading'] + lines['overnight']
              + [l for p in prose['us_paras'] for l in p.splitlines()]
              + prose['eu_para'].splitlines() + prose['comm_para'].splitlines()
-             if '{news:none}' in line and not any(
+             if '{news:none}' in line and 'vix' not in fold(line) and not any(
                  any(name in fold(line) for name in c['names']) for c in conditions)]
     unmatched = list(dict.fromkeys(stray))
     if missing:
