@@ -210,6 +210,19 @@ FACT SHEET
 }}"""
 
 
+REGEX_HINT = re.compile(r'[\\\[\]().*+?|^$]')
+
+
+def name_pattern(name: str) -> str:
+    """A plain name becomes a word-bounded pattern; an explicit pattern is kept as is."""
+    return name if REGEX_HINT.search(name) else r'\b' + re.escape(name) + r'\b'
+
+
+def mentions(text: str, names) -> bool:
+    folded = fold(text)
+    return any(re.search(name_pattern(name), folded) for name in names)
+
+
 def fold(text: str) -> str:
     """Lowercase, unify final sigma and strip accents so wording checks are stable."""
     text = text.lower().replace('ς', 'σ')
@@ -353,7 +366,7 @@ INLINE_NAMES = {
     'eu-ftse': ('ftse',),
     'comm-brent': ('brent',),
     'comm-wti': ('wti',),
-    'comm-gold': ('χρυσος', 'χρυσο'),
+    'comm-gold': (r'χρυσοσ\b', r'χρυσο\w*'),
     'comm-silver': ('ασημι',),
     'comm-eur-usd': ('ευρω', 'eur/usd'),
     'comm-usd-jpy': ('γιεν', 'usd/jpy'),
@@ -436,12 +449,17 @@ def short_moves(payload: dict) -> dict[str, str]:
     return out
 
 
-SECTOR_STEMS = {'τεχνολογία': 'τεχνολογ', 'υγεία': 'υγει', 'κοινής ωφέλειας': 'κοινησ ωφελει',
-                'βασικά καταναλωτικά': 'βασικ καταναλωτικ', 'χρηματοοικονομικά': 'χρηματοοικονομικ',
-                'ενέργεια': 'ενεργει', 'βιομηχανία': 'βιομηχανι', 'υλικά': 'υλικ',
-                'ακίνητα': 'ακινητ', 'επικοινωνίες': 'επικοινωνι',
-                'διακριτική κατανάλωση': 'διακριτικ', 'τράπεζες': 'τραπεζ', 'ασφάλειες': 'ασφαλει',
-                'βασικοί πόροι': 'βασικ', 'λιανική': 'λιανικ', 'ταξίδια και αναψυχή': 'ταξιδι'}
+SECTOR_STEMS = {
+    'τεχνολογία': r'τεχνολογ\w*', 'υγεία': r'υγει\w*',
+    'κοινής ωφέλειας': r'κοινη\w*\s+ωφελει\w*',
+    'βασικά καταναλωτικά': r'βασικ\w*\s+καταναλωτικ\w*',
+    'χρηματοοικονομικά': r'χρηματοοικονομικ\w*',
+    'ενέργεια': r'ενεργει(α|ας)\b|ενεργειακ\w*', 'βιομηχανία': r'βιομηχανι\w*',
+    'υλικά': r'υλικ\w*', 'ακίνητα': r'ακινητ\w*', 'επικοινωνίες': r'επικοινωνι\w*',
+    'διακριτική κατανάλωση': r'διακριτικ\w*',
+    'τράπεζες': r'τραπεζ(εσ|ων|ικ\w*)', 'ασφάλειες': r'ασφαλει\w*',
+    'βασικοί πόροι': r'βασικ\w*\s+πορ\w*', 'λιανική': r'λιανικ\w*',
+    'ταξίδια και αναψυχή': r'ταξιδι\w*'}
 
 SECTOR_EL = {
     'Technology': 'τεχνολογία', 'Health Care': 'υγεία', 'Utilities': 'κοινής ωφέλειας',
@@ -557,7 +575,7 @@ def inline_market(line: str, field: str, region: str, shorts: dict[str, str]) ->
         slug = match.group(1)
         short = shorts[f'{{market:{slug}}}']
         window = fold(' '.join(line[:match.start()].split()[-9:]))
-        if not any(name in window for name in INLINE_NAMES.get(slug, ())):
+        if not mentions(window, INLINE_NAMES.get(slug, ())):
             raise ValueError(f'{field}: inline market code must follow its instrument name '
                              f'[{{market:{slug}}} after: {window[-80:]!r}]')
         left = max(b for b in bounds if b <= match.start())
@@ -799,15 +817,16 @@ def cause_conditions(payload: dict) -> list[dict]:
 
     oil = brent_pct(payload)
     if oil is not None and abs(oil) >= 2:
-        add('Brent ≥2%', ('brent', 'πετρελαι'), ('comm_para', 'reading', 'headline'), 'του πετρελαίου')
+        add('Brent ≥2%', (r'brent\b', r'πετρελαι\w*'), ('comm_para', 'reading', 'headline'),
+            'του πετρελαίου')
     basis = ten_year_bp(payload)
     if basis is not None and abs(basis) >= 5:
-        add('10ετές ≥5 μ.β.', ('10ετ', 'αποδοσ'), ('comm_para', 'reading', 'headline'),
+        add('10ετές ≥5 μ.β.', (r'10ετ\w*', r'αποδοσ\w*'), ('comm_para', 'reading', 'headline'),
             'των αποδόσεων')
     for row in payload.get('comm_rows') or []:
         if row and str(row[0]).startswith('Χρυσός') and row[-1] and \
                 (gold := percent_value(row[-1])) is not None and abs(gold) >= 2:
-            add('χρυσός ≥2%', ('χρυσ',), ('comm_para', 'reading', 'headline'), 'του χρυσού')
+            add('χρυσός ≥2%', (r'χρυσ\w*',), ('comm_para', 'reading', 'headline'), 'του χρυσού')
     for row in payload.get('index_rows') or []:
         if (row or [''])[0] in EXEMPT_CAUSE:
             continue
@@ -822,7 +841,7 @@ def cause_conditions(payload: dict) -> list[dict]:
     if str(hero.get('third_label', '')).upper() == 'NVIDIA':
         value = percent_value(hero.get('third_value', ''))
         if value is not None and abs(value) >= 3:
-            add('μετοχή hero ≥3%', ('nvidia',), ('us_paras', 'reading', 'headline'), 'της Nvidia')
+            add('μετοχή hero ≥3%', (r'nvidia\b',), ('us_paras', 'reading', 'headline'), 'της Nvidia')
     for region in ('us', 'eu'):
         fields = (f'{region}_paras', 'reading', 'headline') if region == 'us' else \
                  ('eu_para', 'reading', 'headline')
@@ -839,10 +858,10 @@ def cause_conditions(payload: dict) -> list[dict]:
         code = str(row.get('code', ''))
         stem = fold(str(row.get('label', '')))
         if code.startswith('fut-') and abs(float(value)) >= 1:
-            add(f'futures ≥1% ({row.get("label")})', ('futures', 'nasdaq', 's&p', 'dow'),
+            add(f'futures ≥1% ({row.get("label")})', (r'futures\b', r'nasdaq\b', r's&p\b', r'dow\b'),
                 ('reading', 'headline', 'overnight'), 'των futures')
         if code.startswith('asia-') and abs(float(value)) >= 2:
-            add(f'Ασία ≥2% ({row.get("label")})', ((stem,) if stem else ()) + ('ασια',),
+            add(f'Ασία ≥2% ({row.get("label")})', ((stem,) if stem else ()) + (r'ασια\w*',),
                 ('reading', 'headline', 'overnight'), 'της Ασίας')
     return out
 
@@ -862,32 +881,58 @@ def satisfied_cause_lines(prose: dict, payload: dict) -> list[str]:
 
 
 CAUSE_WORDS = {
-    'Brent ≥2%': ('oil', 'crude', 'brent'),
-    'χρυσός ≥2%': ('gold', 'bullion'),
-    '10ετές ≥5 μ.β.': ('treasury', 'yield'),
-    'μετοχή hero ≥3%': ('nvidia', 'huang'),
-    'futures ≥1%': ('futures', 'nasdaq', 's&p', 'dow'),
-    'Ασία ≥2%': ('korea', 'kospi', 'samsung', 'hynix', 'japan', 'nikkei',
-                 'hong kong', 'hang seng', 'asia'),
+    'Brent ≥2%': (r'\boil\b', r'\bcrude\b', r'\bbrent\b'),
+    'χρυσός ≥2%': (r'\bgold\b', r'\bbullion\b'),
+    '10ετές ≥5 μ.β.': (r'\btreasur\w*', r'\byield\w*'),
+    'μετοχή hero ≥3%': (r'\bnvidia\b', r'\bhuang\b'),
+    'Ασία ≥2%': (r'\bkorea\b', r'\bkospi\b', r'\bsamsung\b', r'\bhynix\b', r'\bjapan\b',
+                 r'\bnikkei\b', r'\bhong kong\b', r'\bhang seng\b', r'\basia\b'),
 }
-SECTOR_WORDS = {'τεχνολογία': ('technology', 'semiconductor', 'chip'),
-                'επικοινωνίες': ('communication', 'media'),
-                'υγεία': ('health',), 'ενέργεια': ('energy', 'oil'), 'βιομηχανία': ('industrial',),
-                'υλικά': ('material',), 'χρηματοοικονομικά': ('financial', 'bank'),
-                'ασφάλειες': ('insur',), 'ακίνητα': ('real estate',),
-                'βασικά καταναλωτικά': ('staples',), 'διακριτική κατανάλωση': ('discretionary',),
-                'κοινής ωφέλειας': ('utilities',), 'τράπεζες': ('bank',),
-                'βασικοί πόροι': ('mining', 'resources'), 'λιανική': ('retail',)}
+FUTURES_TAG = ('futures ≥1%', r'\bfutures\b', r'\b(nasdaq|s&p|dow|wall street)\b')
+SECTOR_WORDS = {'τεχνολογία': (r'\btechnology\b', r'\bsemiconductor\w*', r'\bchip\w*'),
+                'επικοινωνίες': (r'\bcommunication\w*', r'\bmedia\b'),
+                'υγεία': (r'\bhealth\w*',), 'ενέργεια': (r'\benergy\b', r'\boil\b'),
+                'βιομηχανία': (r'\bindustrial\w*',), 'υλικά': (r'\bmaterial\w*',),
+                'χρηματοοικονομικά': (r'\bfinancial\w*', r'\bbank\w*'),
+                'ασφάλειες': (r'\binsur\w*',), 'ακίνητα': (r'\breal estate\b',),
+                'βασικά καταναλωτικά': (r'\bstaple\w*',),
+                'διακριτική κατανάλωση': (r'\bdiscretionary\b',),
+                'κοινής ωφέλειας': (r'\butilit\w*',), 'τράπεζες': (r'\bbank\w*',),
+                'βασικοί πόροι': (r'\bmining\b', r'\bresources\b'), 'λιανική': (r'\bretail\w*',)}
 
 
 def condition_words(condition: dict) -> tuple[str, ...]:
     label = condition['label']
     if label in CAUSE_WORDS:
         return CAUSE_WORDS[label]
+    if label.startswith('futures'):
+        return ()
     if label.startswith('κλάδος'):
         subject = label.rsplit('·', 1)[-1].strip(' )')
         return SECTOR_WORDS.get(subject, ())
     return ()
+
+
+def covering_items(label: str, packet: dict) -> list[str]:
+    """Item ids whose title/excerpt covers a declared condition (word-bounded, R21)."""
+    if label.startswith('futures'):
+        patterns = None
+    else:
+        words = CAUSE_WORDS.get(label)
+        if not words and label.startswith('κλάδος'):
+            subject = label.rsplit('·', 1)[-1].strip(' )')
+            words = SECTOR_WORDS.get(subject, ())
+        patterns = words
+    found = []
+    for item in packet.get('items', []):
+        text = fold(f"{item.get('title', '')} {item.get('excerpt', '')}")
+        if label.startswith('futures'):
+            hit = bool(re.search(FUTURES_TAG[1], text) and re.search(FUTURES_TAG[2], text))
+        else:
+            hit = bool(patterns) and any(re.search(word, text) for word in patterns)
+        if hit:
+            found.append(item['id'])
+    return found
 
 
 def vix_only(line: str) -> bool:
@@ -896,7 +941,7 @@ def vix_only(line: str) -> bool:
     if 'vix' not in folded:
         return False
     others = {name for names in INLINE_NAMES.values() for name in names} - {'vix'}
-    return not any(name in folded for name in others)
+    return not any(re.search(name_pattern(name), folded) for name in others)
 
 
 def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None,
@@ -920,17 +965,14 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     missing_fields, unmatched = [], []
     for condition in cause_conditions(payload):
         allowed = [line for field in condition['fields'] for line in lines.get(field, [])]
-        hit = [line for line in allowed if any(name in fold(line) for name in condition['names'])]
+        hit = [line for line in allowed if mentions(line, condition['names'])]
         cited = [line for line in hit if re.search(r'\{news:(?!none\})', line)]
         blank = [line for line in hit if '{news:none}' in line]
         if cited:
             covered.append(condition['label'])
             continue
         if blank:
-            words = condition_words(condition)
-            covering = [item['id'] for item in packet.get('items', [])
-                        if words and any(word in fold(f"{item.get('title','')} {item.get('excerpt','')}")
-                                         for word in words)]
+            covering = covering_items(condition['label'], packet)
             if covering and not allow_none_despite:
                 raise ValueError(f'Π9: {{news:none}} declared for {condition["label"]} while '
                                  f'{", ".join(covering)} covers it; cite the item')
@@ -946,8 +988,7 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     stray = [line for line in lines['reading'] + lines['overnight']
              + [l for p in prose['us_paras'] for l in p.splitlines()]
              + prose['eu_para'].splitlines() + prose['comm_para'].splitlines()
-             if '{news:none}' in line and not any(
-                 any(name in fold(line) for name in c['names']) for c in conditions)
+             if '{news:none}' in line and not any(mentions(line, c['names']) for c in conditions)
              and not vix_only(line)]
     unmatched = list(dict.fromkeys(stray))
     if missing:
@@ -957,7 +998,7 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     overnight = [c for c in cause_conditions(payload) if c['label'].startswith(('futures', 'Ασία'))]
     if overnight and packet.get('items'):
         reading = lines['reading']
-        if not any(any(name in fold(line) for name in c['names']) and re.search(r'\{news:(?!none\})', line)
+        if not any(mentions(line, c['names']) and re.search(r'\{news:(?!none\})', line)
                    for c in overnight for line in reading):
             raise ValueError('Π9: the reading must state the top-ranked overnight move with its cause '
                              'in the same line (R12)')
@@ -1023,12 +1064,16 @@ def check_sector_codes(prose: dict, payload: dict) -> None:
             code = f'{{market:sec-{region}-{sector_slug(name)}}}'
             stem = SECTOR_STEMS[subject]
             for text in texts:
-                for sentence in re.split(r'(?<=[·.;])\s+', str(text)):
+                sentences = re.split(r'(?<=[·.;])\s+', str(text))
+                for index, sentence in enumerate(sentences):
                     if 'δεν εντοπιστηκε δημοσιευμενη αιτια' in fold(sentence):
                         continue
-                    if stem in fold(sentence) and code not in ' '.join(str(t) for t in texts):
+                    if not mentions(sentence, (stem,)):
+                        continue
+                    window = ' '.join(sentences[max(0, index - 1):index + 1])
+                    if code not in window:
                         raise ValueError(f'{field}: the sector «{subject}» is named without its '
-                                         f'{code} code')
+                                         f'{code} code (same or previous sentence)')
 
 
 def check_quantified(prose: dict) -> None:
@@ -1136,7 +1181,7 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
             elif ('{news:none}' in line and line.strip() != '{news:none}'
                   and not re.search(r'\{news:(?!none\})', line)):
                 matched = [c['declaration'] for c in (conditions or [])
-                           if field in c['fields'] and any(n in fold(line) for n in c['names'])]
+                           if field in c['fields'] and mentions(line, c['names'])]
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
                 if text_line and not text_line.endswith(('.', ';', '·')):
                     text_line += '.'

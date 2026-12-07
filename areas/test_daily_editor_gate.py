@@ -24,12 +24,18 @@ class EditorResult(NamedTuple):
     candidate: dict | None = None
 
 
+def condition_name(condition):
+    declaration = condition['declaration']
+    if write_daily.mentions(declaration, condition['names']):
+        return declaration
+    return condition['names'][0]
+
+
 def declare(payload, reading):
     """Append one administrative line naming every Π9 trigger with {news:none}."""
-    safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
-            for c in write_daily.cause_conditions(payload)]
+    safe = [condition_name(c) for c in write_daily.cause_conditions(payload)]
     if safe:
-        tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+        tail = ' και ο κλάδος τεχνολογίας' if any('nvidia' in s.lower() for s in safe) else ''
         reading += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + tail + ' {news:none}')
     return reading
 
@@ -982,3 +988,56 @@ class AttributionRepeatTests(unittest.TestCase):
                                             '', write_daily.news_refs(packet))
         self.assertIn('(Bloomberg Markets, 04/12 01:49)', text['reading'])
         self.assertIn('(ό.π.)', text['reading'])
+
+
+class KeywordBoundaryTests(unittest.TestCase):
+    """Review #3: keywords must respect word boundaries; futures need an index word."""
+
+    def prose(self, overnight='Χωρίς κινήσεις.', comm='Η εικόνα.'):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                    reading='Η συνεδρίαση κύλησε ήρεμα {news:bbg-8}', us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para=comm, overnight=overnight)
+
+    def test_treasuries_down_does_not_cover_the_futures(self):
+        packet = {'items': [{'id': 'mw-2', 'feed': 'MarketWatch', 'athens': '07/12 01:00',
+                             'title': 'Treasuries down as traders await data'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('futures ≥1% (Nasdaq 100)', packet), [])
+
+    def test_turmoil_does_not_cover_brent(self):
+        packet = {'items': [{'id': 'rz-1', 'feed': 'Rigzone', 'athens': '07/12 01:00',
+                             'title': 'Market turmoil deepens as traders wait'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('Brent ≥2%', packet), [])
+        oil = {'items': [{'id': 'rz-2', 'feed': 'Rigzone', 'athens': '07/12 01:00',
+                          'title': 'Oil slides on inventory build'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('Brent ≥2%', oil), ['rz-2'])
+
+
+class SectorCollisionTests(unittest.TestCase):
+    """Review #3: «βασικοί πόροι»/«τράπεζες» must not match «βασικοί δείκτες»/«Τράπεζα». """
+
+    def test_basic_indices_do_not_demand_the_basic_resources_code(self):
+        payload = {'sectors_eu': [['Βασικοί πόροι', 1.6]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Παρά την ήπια άνοδο των βασικών δεικτών της περιοχής.', comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        write_daily.check_sector_codes(prose, payload)
+
+    def test_the_bank_of_england_is_not_the_banks_sector(self):
+        payload = {'sectors_eu': [['Τράπεζες', -1.6]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Η Τράπεζα της Αγγλίας μίλησε για τον πληθωρισμό.', comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        write_daily.check_sector_codes(prose, payload)
+
+    def test_the_code_must_accompany_the_naming_sentence(self):
+        payload = {'sectors_eu': [['Τεχνολογία', 1.86]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para=('Η τεχνολογία ενισχύθηκε. Ο κλάδος τεχνολογίας έκλεισε ανοδικά '
+                              '{market:sec-eu-technology}.'), comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        with self.assertRaisesRegex(ValueError, 'same or previous'):
+            write_daily.check_sector_codes(prose, payload)

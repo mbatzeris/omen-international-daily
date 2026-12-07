@@ -51,10 +51,12 @@ class DailyRehearsal(unittest.TestCase):
                             eu_head='Η εικόνα στην Ευρώπη', eu_para='Ο DAX {market:eu-dax} κινήθηκε ανοδικά.',
                             comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.',
                             overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
-            safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
-                    for c in write_daily.cause_conditions(payload)]
+            def pick(c):
+                return (c['declaration'] if write_daily.mentions(c['declaration'], c['names'])
+                        else c['names'][0])
+            safe = [pick(c) for c in write_daily.cause_conditions(payload)]
             if safe:
-                tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+                tail = ' και ο κλάδος τεχνολογίας' if any('nvidia' in s.lower() for s in safe) else ''
                 response['reading'] += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe))
                                         + tail + ' {news:none}')
             with patch.object(write_daily, 'call_astra', return_value=json.dumps(response)) as editor:
