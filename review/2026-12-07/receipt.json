@@ -1,0 +1,41 @@
+{
+  "status": "review_only",
+  "issue": "2026-12-07",
+  "session": "2026-12-04",
+  "editor_requested": [
+    "gpt-6.2-sol",
+    "openai-codex",
+    "high"
+  ],
+  "pdf_gate": "passed",
+  "news_none_for": [
+    "10\u03b5\u03c4\u03ad\u03c2 \u22655 \u03bc.\u03b2.",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c5\u03b3\u03b5\u03af\u03b1)"
+  ],
+  "news_none_unmatched": [
+    "{news:none}",
+    "\u039f VIX \u03b5\u03bd\u03b9\u03c3\u03c7\u03cd\u03b8\u03b7\u03ba\u03b5 \u03b1\u03c0\u03cc\u03c4\u03bf\u03bc\u03b1 {news:none}"
+  ],
+  "conditions": [
+    "10\u03b5\u03c4\u03ad\u03c2 \u22655 \u03bc.\u03b2.",
+    "\u03b4\u03b5\u03af\u03ba\u03c4\u03b7\u03c2 \u22651% (S&P 500)",
+    "\u03b4\u03b5\u03af\u03ba\u03c4\u03b7\u03c2 \u22651% (Nasdaq Composite)",
+    "\u03bc\u03b5\u03c4\u03bf\u03c7\u03ae hero \u22653%",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c5\u03b3\u03b5\u03af\u03b1)",
+    "\u03ba\u03bb\u03ac\u03b4\u03bf\u03c2 \u22651,5% (\u0397\u03a0\u0391 \u00b7 \u03c4\u03b5\u03c7\u03bd\u03bf\u03bb\u03bf\u03b3\u03af\u03b1)"
+  ],
+  "untranslated_events": [
+    "ECB President-Designate Hernandez de Cos Speaks"
+  ],
+  "editor_calls": 1,
+  "editor_seconds": [
+    185.7
+  ],
+  "source_payload_sha256": "c0f172bd053200974b7ec8d6dd9058a4f946b84660a0ed97ab168fcf0721c22d",
+  "hashes": {
+    "daily-2026-12-07.json": "68f986c4886824dc1f94af6ef93a808e9468c82dea023e2a4500509234c71064",
+    "editor-prompt.txt": "2c3fdb30664d0043511562f72033b8681e86561f6fd381a4dc3130e0c0c559f4",
+    "editor-response.txt": "988060465ffab294624ef547e911996ce712756a8290e8bb6901327cfc61c0d2",
+    "omen-daily-2026-12-07.pdf": "61cce17743e00af4f42cbb485a20d3807ec537c456658f36e98b8bcca8c88d83"
+  }
+}

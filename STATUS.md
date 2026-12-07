@@ -1,5 +1,9 @@
 # Status
 
+## 2026-12-07 — live re-run from the 08:40 snapshot
+- The 08:40 job failed and used the 07:00 bundle. Rebuilt with the branch pipeline from snapshot
+  084026: 3 pages 96/91/80, one editor call (186.7 s), CHECK OK. Late run, not dispatched.
+
 ## 2026-12-04 — Round 5 (R19)
 - Each news source renders next to the claim it supports; declarations keep their full stop. Tests
   188 OK. r5 edition: 3 pages 99/98/88, 265.1 s, CHECK OK.
