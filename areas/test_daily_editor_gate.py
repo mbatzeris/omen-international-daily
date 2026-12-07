@@ -875,3 +875,18 @@ class DeclarationPunctuationTests(unittest.TestCase):
                                             '', write_daily.news_refs({'items': [], 'feeds': []}),
                                             conditions=write_daily.cause_conditions(payload))
         self.assertIn('ανοδικά. Για τις κινήσεις', text['reading'])
+
+
+class LoneDeclarationTests(unittest.TestCase):
+    def test_a_lone_declaration_never_renders_a_stray_full_stop(self):
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Η συνεδρίαση κύλησε ήρεμα {news:bbg-8}.\\n{news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Σταθερή εικόνα.', comm_head='Εμπορεύματα', comm_para='Η εικόνα.',
+                     overnight='Χωρίς κινήσεις.')
+        packet = {'items': [{'id': 'bbg-8', 'feed': 'Bloomberg Markets', 'athens': '07/12 00:12',
+                             'title': 'Stocks Slide'}], 'feeds': []}
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs(packet))
+        self.assertNotIn('. .', text['reading'])
+        self.assertTrue(text['reading'].endswith('.'))

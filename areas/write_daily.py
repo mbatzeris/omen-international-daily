@@ -995,6 +995,8 @@ def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
     for code, tail in zip(codes, parts[1:]):
         out += (tags.get(code, '') if code != '{news:none}' else '') + tail
     out = re.sub(r'\s{2,}', ' ', out).strip()
+    if not out.strip(' .'):
+        return None
     return out if out.endswith('.') else out + '.'
 
 
@@ -1030,6 +1032,8 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
     def paragraph(text: str, field: str, region: str = '') -> str:
         lines, declared = [], []
         for line in (line.strip() for line in text.splitlines() if line.strip()):
+            if line.strip() == '{news:none}' and '{news:none}' not in news:
+                continue  # a lone declaration is meaningless when the packet has items
             if line in moves and (not region or line.startswith(f'{{market:{region}-')):
                 lines.append(moves[line] + '.')
             elif line in news:
