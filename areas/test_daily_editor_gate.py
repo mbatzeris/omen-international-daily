@@ -917,3 +917,68 @@ class VixOnlyTests(unittest.TestCase):
     def test_a_line_naming_vix_and_another_instrument_is_not_exempt(self):
         self.assertFalse(write_daily.vix_only('Ο VIX και ο χρυσός κινήθηκαν αντίθετα'))
         self.assertTrue(write_daily.vix_only('Ο VIX ενισχύθηκε απότομα'))
+
+
+class NoneDespiteItemsTests(unittest.TestCase):
+    """R21: a declaration that contradicts a covering item gets one correction, then is recorded."""
+
+    PACKET = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 01:49',
+                         'title': 'Gold Drops With Stocks After Bitcoin Rout'}], 'feeds': []}
+
+    def prose(self):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                    reading='Η συνεδρίαση κύλησε ήρεμα {news:bbg-5}', us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para='Ο χρυσός κινήθηκε ανοδικά {news:none}',
+                    overnight='Χωρίς κινήσεις.')
+
+    def payload(self):
+        return {'comm_rows': [['Χρυσός (GCG27)', '1', '1', '+2,48%']]}
+
+    def test_a_covering_item_forces_the_correction(self):
+        with self.assertRaisesRegex(ValueError, 'covers it'):
+            write_daily.check_cause(self.prose(), self.payload(), self.PACKET)
+
+    def test_after_the_correction_the_declaration_is_recorded(self):
+        audit = {}
+        write_daily.check_cause(self.prose(), self.payload(), self.PACKET, audit,
+                                allow_none_despite=True)
+        self.assertEqual(audit['none_despite_items'][0]['items'], ['bbg-5'])
+
+
+class SectorCodeGateTests(unittest.TestCase):
+    def payload(self):
+        return {'sectors_eu': [['Τεχνολογία', 1.86]]}
+
+    def prose(self, eu):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                    us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para=eu,
+                    comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+
+    def test_a_named_eu_sector_needs_its_code(self):
+        with self.assertRaisesRegex(ValueError, 'without its'):
+            write_daily.check_sector_codes(self.prose('Η ευρωπαϊκή τεχνολογία ενισχύθηκε αισθητά.'),
+                                           self.payload())
+        write_daily.check_sector_codes(
+            self.prose('Η ευρωπαϊκή τεχνολογία {market:sec-eu-technology} ενισχύθηκε αισθητά.'),
+            self.payload())
+
+    def test_the_aggregated_declaration_sentence_is_exempt(self):
+        write_daily.check_sector_codes(
+            self.prose('Για τις κινήσεις της τεχνολογίας δεν εντοπίστηκε δημοσιευμένη αιτία '
+                       'στις πηγές μας.'), self.payload())
+
+
+class AttributionRepeatTests(unittest.TestCase):
+    def test_a_repeated_source_becomes_op(self):
+        packet = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 01:49',
+                             'title': 'Gold Drops'}], 'feeds': []}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Ο χρυσός κινήθηκε {news:bbg-5}. Το ασήμι ακολούθησε {news:bbg-5}.',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Σταθερή εικόνα.', comm_head='Εμπορεύματα', comm_para='Η εικόνα.',
+                     overnight='Χωρίς κινήσεις.')
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs(packet))
+        self.assertIn('(Bloomberg Markets, 04/12 01:49)', text['reading'])
+        self.assertIn('(ό.π.)', text['reading'])

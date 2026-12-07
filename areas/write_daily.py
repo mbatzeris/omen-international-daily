@@ -459,8 +459,15 @@ ECON_SLUGS = (('Θέσεις εργασίας', 'jolts'), ('ISM μεταποίη
               ('ΕνΔΤΚ, βασικός', 'hicp-core'), ('ADP', 'adp'))
 
 
+EU_SLUG = {'Τεχνολογία': 'technology', 'Τράπεζες': 'banks', 'Ασφάλειες': 'insurance',
+           'Βιομηχανία': 'industrials', 'Υγεία': 'health-care', 'Κοινής ωφέλειας': 'utilities',
+           'Ενέργεια': 'energy', 'Βασικοί πόροι': 'basic-resources', 'Λιανική': 'retail',
+           'Ταξίδια και αναψυχή': 'travel-leisure'}
+
+
 def sector_slug(name: str) -> str:
-    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+    """Stable ASCII slug: Greek EU sector names used to collapse to an empty string."""
+    return EU_SLUG.get(name) or re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
 
 
 INLINE_NAMES.update({f'sec-{region}-{sector_slug(name)}': (SECTOR_STEMS[SECTOR_EL[name]],)
@@ -854,6 +861,35 @@ def satisfied_cause_lines(prose: dict, payload: dict) -> list[str]:
     return out
 
 
+CAUSE_WORDS = {
+    'Brent ≥2%': ('oil', 'crude', 'brent'),
+    'χρυσός ≥2%': ('gold', 'bullion'),
+    '10ετές ≥5 μ.β.': ('treasury', 'yield'),
+    'μετοχή hero ≥3%': ('nvidia', 'huang'),
+    'futures ≥1%': ('futures', 'nasdaq', 's&p', 'dow'),
+    'Ασία ≥2%': ('korea', 'kospi', 'samsung', 'hynix', 'japan', 'nikkei',
+                 'hong kong', 'hang seng', 'asia'),
+}
+SECTOR_WORDS = {'τεχνολογία': ('technology', 'semiconductor', 'chip'),
+                'επικοινωνίες': ('communication', 'media'),
+                'υγεία': ('health',), 'ενέργεια': ('energy', 'oil'), 'βιομηχανία': ('industrial',),
+                'υλικά': ('material',), 'χρηματοοικονομικά': ('financial', 'bank'),
+                'ασφάλειες': ('insur',), 'ακίνητα': ('real estate',),
+                'βασικά καταναλωτικά': ('staples',), 'διακριτική κατανάλωση': ('discretionary',),
+                'κοινής ωφέλειας': ('utilities',), 'τράπεζες': ('bank',),
+                'βασικοί πόροι': ('mining', 'resources'), 'λιανική': ('retail',)}
+
+
+def condition_words(condition: dict) -> tuple[str, ...]:
+    label = condition['label']
+    if label in CAUSE_WORDS:
+        return CAUSE_WORDS[label]
+    if label.startswith('κλάδος'):
+        subject = label.rsplit('·', 1)[-1].strip(' )')
+        return SECTOR_WORDS.get(subject, ())
+    return ()
+
+
 def vix_only(line: str) -> bool:
     """True when the line mentions the VIX and no other priced instrument (R22 exemption note)."""
     folded = fold(line)
@@ -863,7 +899,8 @@ def vix_only(line: str) -> bool:
     return not any(name in folded for name in others)
 
 
-def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None) -> None:
+def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None,
+                allow_none_despite: bool = False) -> None:
     """Π9: each triggered move needs its own line, in the fields its region allows (R11/R12)."""
     fields = (*TEXT_FIELDS, 'us_paras')
     lines = {}
@@ -890,6 +927,17 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
             covered.append(condition['label'])
             continue
         if blank:
+            words = condition_words(condition)
+            covering = [item['id'] for item in packet.get('items', [])
+                        if words and any(word in fold(f"{item.get('title','')} {item.get('excerpt','')}")
+                                         for word in words)]
+            if covering and not allow_none_despite:
+                raise ValueError(f'Π9: {{news:none}} declared for {condition["label"]} while '
+                                 f'{", ".join(covering)} covers it; cite the item')
+            if covering:
+                audit = audit if audit is not None else {}
+                audit.setdefault('none_despite_items', []).append(
+                    {'condition': condition['label'], 'items': covering})
             declared.append(condition['label'])
             continue
         missing.append(condition['label'])
@@ -963,6 +1011,26 @@ def check_day_low(prose: dict, payload: dict) -> None:
         raise ValueError(f'reading: Π3 requires the S&P 500 day low versus prior close with {DAY_LOW_REF}')
 
 
+def check_sector_codes(prose: dict, payload: dict) -> None:
+    """R20: a sector that triggers Π9 and is named in the text must show its {market:sec-…} code."""
+    for region in ('us', 'eu'):
+        field = 'us_paras' if region == 'us' else 'eu_para'
+        texts = prose['us_paras'] if region == 'us' else [prose['eu_para']]
+        for name, change in payload.get(f'sectors_{region}') or []:
+            subject = SECTOR_EL.get(name)
+            if not subject or abs(float(change)) < 1.5:
+                continue
+            code = f'{{market:sec-{region}-{sector_slug(name)}}}'
+            stem = SECTOR_STEMS[subject]
+            for text in texts:
+                for sentence in re.split(r'(?<=[·.;])\s+', str(text)):
+                    if 'δεν εντοπιστηκε δημοσιευμενη αιτια' in fold(sentence):
+                        continue
+                    if stem in fold(sentence) and code not in ' '.join(str(t) for t in texts):
+                        raise ValueError(f'{field}: the sector «{subject}» is named without its '
+                                         f'{code} code')
+
+
 def check_quantified(prose: dict) -> None:
     """R14: the session paragraphs must carry real numbers; Nvidia must carry its own code."""
     us = ' '.join(prose['us_paras'])
@@ -999,7 +1067,7 @@ def news_tags(news: dict[str, str]) -> dict[str, str]:
     return tags
 
 
-def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
+def inline_news(line: str, tags: dict[str, str], field: str, seen: set[str] | None = None) -> str | None:
     """A Greek sentence carrying {news:<id>} codes: each source is bound to the claim it follows (R19)."""
     codes = re.findall(r'\{news:[a-z0-9-]+\}', line)
     if not codes or line.strip() in tags:
@@ -1011,7 +1079,14 @@ def inline_news(line: str, tags: dict[str, str], field: str) -> str | None:
     parts = NEWS_CODE.split(line)
     out = parts[0]
     for code, tail in zip(codes, parts[1:]):
-        out += (tags.get(code, '') if code != '{news:none}' else '') + tail
+        if code != '{news:none}':
+            if seen is not None and code in seen:
+                out += ' (ό.π.)'
+            else:
+                out += tags.get(code, '')
+                if seen is not None:
+                    seen.add(code)
+        out += tail
     out = re.sub(r'\s{2,}', ' ', out).strip()
     if not out.strip(' .'):
         return None
@@ -1048,7 +1123,7 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
     shorts.update({code: value for code, value in econ.items()})
 
     def paragraph(text: str, field: str, region: str = '') -> str:
-        lines, declared = [], []
+        lines, declared, seen_news = [], [], set()
         for line in (line.strip() for line in text.splitlines() if line.strip()):
             if line.strip() == '{news:none}' and '{news:none}' not in news:
                 continue  # a lone declaration is meaningless when the packet has items
@@ -1068,7 +1143,7 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 if matched:
                     declared.extend(matched)
                 lines.append(text_line)
-            elif (cited := inline_news(line, tags, field)) is not None:
+            elif (cited := inline_news(line, tags, field, seen_news)) is not None:
                 lines.append(cited)
             elif (priced := inline_market(line, field, region, shorts)) is not None:
                 lines.append(priced)
@@ -1110,7 +1185,7 @@ def decode_editorial(raw: str, moves: dict[str, str], event: str, payload: dict 
 
 def decode_prose(prose: dict, moves: dict[str, str], event: str, payload: dict | None = None,
                  news: dict[str, str] | None = None, packet: dict | None = None,
-                 audit: dict | None = None) -> dict:
+                 audit: dict | None = None, allow_none_despite: bool = False) -> dict:
 
     def plain(value):
         return isinstance(value, str) and bool(value.strip()) and not re.search(r'[<>]', value)
@@ -1123,7 +1198,7 @@ def decode_prose(prose: dict, moves: dict[str, str], event: str, payload: dict |
     if payload is not None:
         check_comm_section(prose, payload, moves)
         check_day_low(prose, payload)
-        check_cause(prose, payload, packet or {}, audit)
+        check_cause(prose, payload, packet or {}, audit, allow_none_despite)
     if payload is not None:
         shorts = short_moves(payload) | sector_shorts(payload) | overnight_shorts(payload)
         if (payload.get('hero') or {}).get('third_label', '').upper() == 'NVIDIA':
@@ -1135,6 +1210,7 @@ def decode_prose(prose: dict, moves: dict[str, str], event: str, payload: dict |
     if payload is not None:
         check_named_stocks(text)
         check_quantified(prose)
+        check_sector_codes(prose, payload)
     return text
 
 
@@ -1240,7 +1316,8 @@ def main(argv=None):
                 merged = dict(first)
                 if isinstance(partial, dict):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
-            prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+            prose = decode_prose(merged, moves, event, payload, news, packet, audit,
+                                 allow_none_despite=True)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
         if not a.dry and isinstance(exc, ValueError) and 'raw' in locals():
             failed = folder / 'editor-failed'
@@ -1277,6 +1354,7 @@ def main(argv=None):
                        'news_none_for': (audit or {}).get('news_none_for', []),
                        'news_none_unmatched': (audit or {}).get('news_none_unmatched', []),
                        'conditions': (audit or {}).get('conditions', []),
+                       'none_despite_items': (audit or {}).get('none_despite_items', []),
                        'untranslated_events': untranslated_events(payload),
                        'editor_calls': len(calls), 'editor_seconds': calls,
                        'source_payload_sha256': hashlib.sha256(frozen).hexdigest(),
