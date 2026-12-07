@@ -854,6 +854,15 @@ def satisfied_cause_lines(prose: dict, payload: dict) -> list[str]:
     return out
 
 
+def vix_only(line: str) -> bool:
+    """True when the line mentions the VIX and no other priced instrument (R22 exemption note)."""
+    folded = fold(line)
+    if 'vix' not in folded:
+        return False
+    others = {name for names in INLINE_NAMES.values() for name in names} - {'vix'}
+    return not any(name in folded for name in others)
+
+
 def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None) -> None:
     """Π9: each triggered move needs its own line, in the fields its region allows (R11/R12)."""
     fields = (*TEXT_FIELDS, 'us_paras')
@@ -891,9 +900,7 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
              + prose['eu_para'].splitlines() + prose['comm_para'].splitlines()
              if '{news:none}' in line and not any(
                  any(name in fold(line) for name in c['names']) for c in conditions)
-             and not ('vix' in fold(line) and not any(
-                 any(name in fold(line) for name in c['names']) for c in conditions
-                 if not c['label'].startswith('χρυσός')))]
+             and not vix_only(line)]
     unmatched = list(dict.fromkeys(stray))
     if missing:
         where = ', '.join(dict.fromkeys(missing_fields))

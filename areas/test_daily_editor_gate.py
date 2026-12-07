@@ -911,3 +911,9 @@ class VixExemptionTests(unittest.TestCase):
         audit = {}
         write_daily.check_cause(prose, self.payload(), {'items': [], 'feeds': []}, audit)
         self.assertEqual(audit.get('news_none_unmatched'), [])
+
+
+class VixOnlyTests(unittest.TestCase):
+    def test_a_line_naming_vix_and_another_instrument_is_not_exempt(self):
+        self.assertFalse(write_daily.vix_only('Ο VIX και ο χρυσός κινήθηκαν αντίθετα'))
+        self.assertTrue(write_daily.vix_only('Ο VIX ενισχύθηκε απότομα'))
