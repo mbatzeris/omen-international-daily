@@ -86,6 +86,31 @@ class DailyEditorGateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'does not match'):
                 write_daily.check_release_editorial(raw, self.payload, changed)
 
+    def test_targeted_correction_persists_the_full_strictly_validated_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ISSUE
+            folder.mkdir()
+            (folder / SOURCE.name).write_bytes(self.raw_payload)
+            original = dict(self.draft, reading=declare(self.payload, self.draft['reading']),
+                            eu_para='Η Ευρώπη υποχώρησε.')
+            corrected_eu = 'Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.'
+            responses = [json.dumps(original, ensure_ascii=False),
+                         json.dumps({'eu_para': corrected_eu}, ensure_ascii=False)]
+            stderr = io.StringIO()
+            with (patch.object(write_daily, 'OUT', Path(tmp)),
+                  patch.object(write_daily, 'call_astra', side_effect=responses),
+                  redirect_stdout(io.StringIO()), redirect_stderr(stderr)):
+                status = write_daily.main(['--issue', ISSUE])
+            self.assertEqual(status, 0, stderr.getvalue())
+            review = folder / 'editor-review'
+            accepted = (review / 'editor-response.txt').read_text(encoding='utf-8')
+            parsed = write_daily.parse_prose(accepted)
+            self.assertIn('headline', parsed)
+            self.assertEqual(parsed['eu_para'], corrected_eu)
+            self.assertEqual(parsed['headline'], original['headline'])
+            candidate = json.loads((review / SOURCE.name).read_text())
+            write_daily.check_release_editorial(accepted, self.payload, candidate)
+
     def test_pdf_gate_still_rejects_forbidden_prose_with_a_valid_headline(self):
         result = self.run_editor({'eu_para': 'Αγοράστε τον δείκτη, όπως έδειξε ο DAX {market:eu-dax}.'}, dry=False)
         self.assertEqual(result.status, 1)

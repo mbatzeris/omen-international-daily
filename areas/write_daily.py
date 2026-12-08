@@ -367,16 +367,16 @@ INLINE_NAMES = {
     'comm-brent': ('brent',),
     'comm-wti': ('wti',),
     'comm-gold': (r'χρυσοσ\b', r'χρυσο\w*'),
-    'comm-silver': ('ασημι',),
+    'comm-silver': (r'\bασημι\w*',),
     'comm-eur-usd': ('ευρω', 'eur/usd'),
     'comm-usd-jpy': ('γιεν', 'usd/jpy'),
-    'comm-2y': ('2ετες',),
-    'comm-10y': ('10ετες',),
-    'comm-30y': ('30ετες',),
+    'comm-2y': (r'\b2ετ\w*',),
+    'comm-10y': (r'\b10ετ\w*',),
+    'comm-30y': (r'\b30ετ\w*',),
     'us-nvda': ('nvidia',),
-    'fut-es': ('s&p 500', 's&p', 'συμβολαι', 'futures'),
-    'fut-nq': ('nasdaq', 'συμβολαι', 'futures'),
-    'fut-ym': ('dow', 'συμβολαι', 'futures'),
+    'fut-es': ('s&p 500', 's&p', r'\bσυμβολαι\w*', 'futures'),
+    'fut-nq': ('nasdaq', r'\bσυμβολαι\w*', 'futures'),
+    'fut-ym': ('dow', r'\bσυμβολαι\w*', 'futures'),
     'asia-nikkei': ('nikkei', 'νικει'),
     'asia-kospi': ('kospi', 'κοσπι'),
     'asia-hsi': ('hang seng', 'χονγκ κονγκ'),
@@ -454,10 +454,10 @@ SECTOR_STEMS = {
     'κοινής ωφέλειας': r'κοινη\w*\s+ωφελει\w*',
     'βασικά καταναλωτικά': r'βασικ\w*\s+καταναλωτικ\w*',
     'χρηματοοικονομικά': r'χρηματοοικονομικ\w*',
-    'ενέργεια': r'ενεργει(α|ας)\b|ενεργειακ\w*', 'βιομηχανία': r'βιομηχανι\w*',
+    'ενέργεια': r'ενεργει(α|ασ)\b|ενεργειακ\w*', 'βιομηχανία': r'βιομηχανι\w*',
     'υλικά': r'υλικ\w*', 'ακίνητα': r'ακινητ\w*', 'επικοινωνίες': r'επικοινωνι\w*',
     'διακριτική κατανάλωση': r'διακριτικ\w*',
-    'τράπεζες': r'τραπεζ(εσ|ων|ικ\w*)', 'ασφάλειες': r'ασφαλει\w*',
+    'τράπεζες': r'(?<!κεντρικων )(?<!κεντρικεσ )(?<!κεντρικησ )(?<!κεντρικη )\bτραπεζ(εσ|ων)\b|\bτραπεζικ\w*', 'ασφάλειες': r'ασφαλει\w*',
     'βασικοί πόροι': r'βασικ\w*\s+πορ\w*', 'λιανική': r'λιανικ\w*',
     'ταξίδια και αναψυχή': r'ταξιδι\w*'}
 
@@ -874,7 +874,7 @@ def satisfied_cause_lines(prose: dict, payload: dict) -> list[str]:
             value = prose.get(field, '')
             for text in ([value] if isinstance(value, str) else value or []):
                 for line in str(text).splitlines():
-                    if (any(name in fold(line) for name in condition['names'])
+                    if (mentions(line, condition['names'])
                             and re.search(r'\{news:(?!none\})', line) and line not in out):
                         out.append(line.strip())
     return out
@@ -1326,6 +1326,7 @@ def main(argv=None):
             raise ValueError(f'editor exceeded 420 s in one call ({calls[-1]:.0f} s)')
         audit = {}
         first = parse_prose(raw)
+        accepted_raw = raw
         try:
             prose = decode_prose(first, moves, event, payload, news, packet, audit)
         except ValueError as correction:
@@ -1361,8 +1362,8 @@ def main(argv=None):
                 merged = dict(first)
                 if isinstance(partial, dict):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
-            prose = decode_prose(merged, moves, event, payload, news, packet, audit,
-                                 allow_none_despite=True)
+            prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+            accepted_raw = json.dumps(merged, ensure_ascii=False)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
         if not a.dry and isinstance(exc, ValueError) and 'raw' in locals():
             failed = folder / 'editor-failed'
@@ -1384,9 +1385,10 @@ def main(argv=None):
             data.write_text(json.dumps(candidate_payload(payload, prose), ensure_ascii=False, indent=1),
                             encoding='utf-8')
             (draft / 'editor-prompt.txt').write_text(prompt, encoding='utf-8')
-            (draft / 'editor-response.txt').write_text(raw, encoding='utf-8')
+            (draft / 'editor-response.txt').write_text(accepted_raw, encoding='utf-8')
             if 'first_raw' in locals():
                 (draft / 'editor-attempt1.txt').write_text(first_raw, encoding='utf-8')
+                (draft / 'editor-attempt2.txt').write_text(raw, encoding='utf-8')
                 (draft / 'editor-correction.txt').write_text(correction_text, encoding='utf-8')
             subprocess.run([PDF_PY, str(ROOT / 'areas' / 'build_omen_daily.py'),
                             '--date', a.issue, '--data', str(data), '--out', str(pdf)], check=True)
