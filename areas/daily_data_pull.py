@@ -60,7 +60,7 @@ def futures(inputs, as_of):
 
 
 def fx_close(symbol, dates):
-    """FX session close: the 16:00 New York hourly-bar close per expected date.
+    """Legacy FX cut for EUR/USD: 16:00 New York per expected date.
 
     Yahoo's daily FX bar aggregates from 00:00 UTC, so its 'close' is the level
     at the START of the UTC day, not the US session close (verified 2026-12-02:
@@ -83,6 +83,47 @@ def fx_close(symbol, dates):
         if local.hour == 15 and day in dates:
             out.setdefault(day, market.price(float(row['Close'])))
     return out
+
+
+def fetch_jpy_midnight(dates, record, at=None):
+    """Use the verified hourly instrument directly; don't gate it on a daily bar."""
+    import yfinance as yf
+    from yfinance.exceptions import YFException
+    try:
+        ticker = yf.Ticker('JPY=X')
+        bars = ticker.history(start=min(dates), end=str(market.iso_day(max(dates)) + timedelta(days=2)),
+                              interval='1h', auto_adjust=False, repair=False, actions=False,
+                              timeout=8, raise_errors=True)
+        meta = ticker.history_metadata
+        if (meta.get('symbol') not in market.JPY_ALIASES or meta.get('instrumentType') != 'CURRENCY'
+                or meta.get('dataGranularity') not in {'1h', '60m'}):
+            raise ValueError('unexpected Yahoo USD/JPY hourly identity')
+        if bars.empty or getattr(bars.index, 'tz', None) is None:
+            raise ValueError('Yahoo USD/JPY furnished no timezone-aware hourly bars')
+        obs = {}
+        for day in dates:
+            start, end = market.jpy_midnight_window(day)
+            if at is not None and end > market.timestamp(at):
+                continue
+            matching = bars.loc[bars.index == start]
+            if len(matching) != 1:
+                continue
+            try:
+                close = market.price(float(matching['Close'].iloc[0]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            obs[day] = {'close': close, 'bar_started_at': start.astimezone(market.ATHENS).isoformat(),
+                        'bar_ended_at': end.astimezone(market.ATHENS).isoformat()}
+        missing = sorted(set(dates) - obs.keys())
+        record.update(observations=obs, missing=missing, fx_cut=market.JPY_ATHENS_CUT,
+                      vendor_symbol=meta['symbol'], timezone=meta.get('exchangeTimezoneName'))
+        if missing:
+            record['error'] = 'exact USD/JPY bar ending at 00:00 Athens unavailable: ' + ', '.join(missing)
+        else:
+            record['status'] = 'ok'
+    except (YFException, ValueError, OSError, KeyError, TypeError) as exc:
+        record['error'] = str(exc)[:240]
+    return record
 
 
 CBOE_VIX_CSV = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'
@@ -109,13 +150,15 @@ def fetch_cboe_vix(dates):
     return rows
 
 
-def fetch_yahoo(symbol, calendar, dates):
+def fetch_yahoo(symbol, calendar, dates, *, at=None):
     import yfinance as yf
     from yfinance.exceptions import YFException
     record = {'source': market.yahoo_source(symbol), 'calendar': calendar,
               'expected': dates, 'observations': {}, 'status': 'missing', 'missing': dates}
     if len(dates) != 2:
         return record | {'error': 'two completed sessions required'}
+    if symbol == 'JPY=X':
+        return fetch_jpy_midnight(dates, record, at)
     start, end = dates[0], str(market.iso_day(dates[-1]) + timedelta(days=1))
     exact = [(d, str(market.iso_day(d) + timedelta(days=1))) for d in dates]
     windows = [(start, end), (str(market.iso_day(start) - timedelta(days=4)),
@@ -296,7 +339,11 @@ def collect(at, out, contracts, *, symbols=None):
     with ThreadPoolExecutor(max_workers=7) as pool:
         treasury_task = pool.submit(fetch_treasury, start, str(day), rate_dates)
         fred_task = pool.submit(fetch_fred, start, str(day))
-        yahoo = dict(zip(symbols, pool.map(lambda s: fetch_yahoo(s, symbols[s], expected[symbols[s]]), symbols)))
+        def fetch(symbol):
+            options = {'at': at} if symbol == 'JPY=X' else {}
+            return fetch_yahoo(symbol, symbols[symbol], expected[symbols[symbol]], **options)
+
+        yahoo = dict(zip(symbols, pool.map(fetch, symbols)))
         treasury, treasury_error = None, None
         try:
             treasury = treasury_task.result()
