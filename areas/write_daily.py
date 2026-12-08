@@ -1155,13 +1155,15 @@ def check_release_editorial(raw: str, payload: dict, candidate: dict, *, inputs:
         raise ValueError('candidate does not match frozen facts and gated editorial text')
 
 
-def call_astra(prompt: str) -> str:
+def call_astra(prompt: str, *, timeout: float = 480) -> str:
     return subprocess.run(['hermes', '-z', prompt, '-m', MODEL, '--provider', PROVIDER,
                            '--reasoning', EFFORT], check=True, capture_output=True,
-                          text=True, timeout=480).stdout
+                          text=True, timeout=timeout).stdout
 
 
-def main(argv=None):
+def main(argv=None, *, progress=None):
+    from daily_deadline import FINAL_RESERVE
+
     ap = argparse.ArgumentParser()
     ap.add_argument('--issue', required=True)
     ap.add_argument('--attempt-dir', type=Path, help='isolated YYYY-MM-DD attempt directory')
@@ -1199,7 +1201,11 @@ def main(argv=None):
                                event=f'{{event}}: {event}' if event else 'Δεν δόθηκε είδηση με πηγή της συνεδρίασης.')
         started = time.monotonic()
         calls = []
-        raw = call_astra(prompt)
+        if progress is not None:
+            progress.enter('editor', reserve=FINAL_RESERVE)
+            raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
+        else:
+            raw = call_astra(prompt)
         calls.append(round(time.monotonic() - started, 1))
         if calls[-1] > 420:
             raise ValueError(f'editor exceeded 420 s in one call ({calls[-1]:.0f} s)')
@@ -1228,7 +1234,12 @@ def main(argv=None):
                        f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
             first_raw, correction_text = raw, fix
             prompt = prompt + fix
-            raw = call_astra(prompt)
+            if progress is not None:
+                # Don't buy a second model call with the time left for PDF/replay.
+                progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
+                raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
+            else:
+                raw = call_astra(prompt)
             calls.append(round(time.monotonic() - started, 1))
             if time.monotonic() - started > 420:
                 raise ValueError(f'editor exceeded 420 s after the correction '
@@ -1242,6 +1253,8 @@ def main(argv=None):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
             prose = decode_prose(merged, moves, event, payload, news, packet, audit)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
+        if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
+            raise  # Do not log the long prompt embedded in TimeoutExpired.cmd.
         if not a.dry and isinstance(exc, ValueError) and 'raw' in locals():
             failed = folder / 'editor-failed'
             failed.mkdir(exist_ok=True)
@@ -1266,9 +1279,18 @@ def main(argv=None):
             if 'first_raw' in locals():
                 (draft / 'editor-attempt1.txt').write_text(first_raw, encoding='utf-8')
                 (draft / 'editor-correction.txt').write_text(correction_text, encoding='utf-8')
-            subprocess.run([PDF_PY, str(ROOT / 'areas' / 'build_omen_daily.py'),
-                            '--date', a.issue, '--data', str(data), '--out', str(pdf)], check=True)
-            subprocess.run([PDF_PY, str(ROOT / 'areas' / 'check_pdf.py'), str(pdf)], check=True)
+            def pdf_step(stage, command):
+                if progress is None:
+                    subprocess.run(command, check=True)
+                else:
+                    progress.enter(stage, reserve=5)
+                    subprocess.run(command, check=True, timeout=progress.budget.timeout(300, reserve=5))
+
+            pdf_step('pdf_render', [PDF_PY, str(ROOT / 'areas' / 'build_omen_daily.py'),
+                                   '--date', a.issue, '--data', str(data), '--out', str(pdf)])
+            pdf_step('pdf_check', [PDF_PY, str(ROOT / 'areas' / 'check_pdf.py'), str(pdf)])
+            if progress is not None:
+                progress.enter('editor_receipt', reserve=5)
             if payload_path.read_bytes() != frozen:
                 raise ValueError('source facts changed during editing')
             sha = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
@@ -1284,6 +1306,8 @@ def main(argv=None):
             (draft / 'receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
             draft.rename(candidate)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
+            raise
         print(f'REVIEW FAILED: {exc}', file=sys.stderr)
         return 1
     print(f'REVIEW ONLY: {candidate}')

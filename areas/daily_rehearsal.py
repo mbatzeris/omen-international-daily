@@ -74,7 +74,7 @@ def with_calendar(payload: dict, checked: dict) -> dict:
 
 
 def run(payload_file: Path, market_file: Path, calendar_file: Path, out: Path, *,
-        as_of: datetime | None = None, extra_notes: dict | None = None) -> Path:
+        as_of: datetime | None = None, extra_notes: dict | None = None, progress=None) -> Path:
     frozen = payload_file.read_bytes()
     payload = json.loads(frozen)
     issue = date.fromisoformat(payload['issue_date'])
@@ -115,16 +115,21 @@ def run(payload_file: Path, market_file: Path, calendar_file: Path, out: Path, *
     save(out / 'news.json', packet | {'issue': issue.isoformat(), 'session': session})
     editor_err = io.StringIO()
     with contextlib.redirect_stderr(editor_err):
-        status = editor.main(['--issue', issue.isoformat(), '--attempt-dir', str(out)])
+        args = ['--issue', issue.isoformat(), '--attempt-dir', str(out)]
+        status = editor.main(args) if progress is None else editor.main(args, progress=progress)
     if status:
         raise ValueError('editor or rendered PDF failed: ' + editor_err.getvalue().strip()[-240:])
     review = out / 'editor-review'
+    if progress is not None:
+        progress.enter('editorial_replay')
     editor.check_release_editorial((review / 'editor-response.txt').read_text(encoding='utf-8'),
                                    edition, json.loads((review / payload_file.name).read_bytes()),
                                    news=editor.news_refs(packet), packet=packet)
     notes = dict(extra_notes or {})
     if as_of is not None:
         notes['review_late'] = True
+    if progress is not None:
+        progress.enter('rehearsal_seal')
     return dispatch.record_release(out, issue.isoformat(), session, datetime.now(calendar.ATHENS),
                                    live=False, notes=notes or None)
 

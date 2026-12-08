@@ -1,20 +1,24 @@
 """Exercise the whole review path without network or message dispatch."""
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 import daily_rehearsal as rehearsal
 import write_daily
 from daily_dispatch import ReleaseBlocked, delivery_message
+from daily_attempt import Progress
+from daily_deadline import Budget, DeadlineReached
 from test_daily_calendar import packet, pce, select_sessions, day
 import test_daily_market as fixtures
 
 
 class DailyRehearsal(unittest.TestCase):
-    def case(self, issue='2026-11-25', *, damage=False, event=True):
+    def case(self, issue='2026-11-25', *, damage=False, event=True, scheduled=None):
         # Reuse the offline provider fixtures, then exercise actual validators/rendering.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -57,6 +61,35 @@ class DailyRehearsal(unittest.TestCase):
                 tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
                 response['reading'] += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe))
                                         + tail + ' {news:none}')
+            clock = [100.0]
+            now = datetime.fromisoformat(issue + 'T08:40:00+02:00')
+            budget = Budget.for_window(now, now=lambda: now + timedelta(seconds=clock[0] - 100),
+                                       monotonic=lambda: clock[0])
+            progress = Progress(root, budget) if scheduled else None
+            if scheduled == 'slow_pdf':
+                assert progress is not None
+                with (patch.object(write_daily, 'call_astra', return_value=json.dumps(response)),
+                      patch.object(write_daily.subprocess, 'run', side_effect=subprocess.TimeoutExpired('render', 1)) as render,
+                      self.assertRaises(subprocess.TimeoutExpired)):
+                    rehearsal.run(p, m, cal, out, progress=progress)
+                self.assertEqual(progress.stage, 'pdf_render')
+                self.assertEqual(render.call_args.kwargs['timeout'], 295)
+                self.assertFalse((out / 'release-receipt.json').exists())
+                return
+            if scheduled == 'slow_editor':
+                assert progress is not None
+
+                def return_bad_draft(prompt, *, timeout):
+                    clock[0] += 270
+                    return '{}'
+
+                with (patch.object(write_daily, 'call_astra', side_effect=return_bad_draft) as editor,
+                      self.assertRaises(DeadlineReached)):
+                    rehearsal.run(p, m, cal, out, progress=progress)
+                self.assertEqual(progress.stage, 'editor_correction')
+                editor.assert_called_once()
+                self.assertFalse((out / 'release-receipt.json').exists())
+                return
             with patch.object(write_daily, 'call_astra', return_value=json.dumps(response)) as editor:
                 if damage:
                     with self.assertRaisesRegex(ValueError, 'hash'):
@@ -64,7 +97,10 @@ class DailyRehearsal(unittest.TestCase):
                     editor.assert_not_called()
                     self.assertFalse(out.exists())
                     return
-                receipt = rehearsal.run(p, m, cal, out)
+                receipt = rehearsal.run(p, m, cal, out, progress=progress)
+                if progress:
+                    self.assertEqual(editor.call_args.kwargs['timeout'], 280)
+                    self.assertEqual(progress.stage, 'rehearsal_seal')
             self.assertEqual(json.loads(receipt.read_text())['status'], 'rehearsal')
             self.assertEqual(json.loads(p.read_text()), payload)
             if event:
@@ -84,3 +120,12 @@ class DailyRehearsal(unittest.TestCase):
 
     def test_tampered_required_market_data_holds_before_editor_or_render(self):
         self.case(damage=True)
+
+    def test_scheduled_budget_reaches_real_pdf_checks_but_seals_only_a_rehearsal(self):
+        self.case(scheduled='pass')
+
+    def test_slow_scheduled_renderer_does_not_seal(self):
+        self.case(scheduled='slow_pdf')
+
+    def test_scheduled_editor_does_not_attempt_a_correction_with_only_30_seconds_left(self):
+        self.case(scheduled='slow_editor')
