@@ -27,8 +27,9 @@ class DailyReleaseTests(unittest.TestCase):
 
     def draft(self):
         reading = 'Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}'
-        safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
-                for c in write_daily.cause_conditions(self.data)]
+        def pick(c):
+            return c['declaration'] if write_daily.mentions(c['declaration'], c['names']) else c['names'][0]
+        safe = [pick(c) for c in write_daily.cause_conditions(self.data)]
         if safe:
             reading += '\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + ' {news:none}'
         return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading=reading,

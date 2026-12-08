@@ -333,6 +333,8 @@ EVENT_EL = {
     'ECB Main Refinancing Rate': 'Απόφαση ΕΚΤ για τα επιτόκια',
     'ECB Press Conference': 'Συνέντευξη Τύπου ΕΚΤ',
     'ECB President Lagarde Speaks': 'Ομιλία της προέδρου της ΕΚΤ Christine Lagarde',
+    'ECB President-Designate Hernandez de Cos Speaks':
+        'Ομιλία του ορισθέντος προέδρου της ΕΚΤ Πάμπλο Ερνάντεθ ντε Κος',
     'BOE Official Bank Rate': 'Απόφαση Τράπεζας της Αγγλίας',
     'BOE Gov Bailey Speaks': 'Ομιλία του διοικητή της BoE Andrew Bailey',
     'Empire State Manufacturing Index': 'Δείκτης μεταποίησης Empire State',
@@ -356,10 +358,13 @@ def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list
                 or event['country'] not in ('USD', 'EUR', 'GBP')):
             continue
         stamp = datetime.fromisoformat(event['athens_at'])
+        title = EVENT_EL.get(event['name'], event['name'])
+        if title.startswith('ECB President-Designate ') and title.endswith(' Speaks'):
+            title = ('Ομιλία του ορισθέντος προέδρου της ΕΚΤ '
+                     + title[len('ECB President-Designate '):-len(' Speaks')])
         rows.append([gr_day(stamp.date()), stamp.strftime('%H:%M'),
                      regions.get(event['country'], event['country']),
-                     EVENT_EL.get(event['name'], event['name']),
-                     forecast_cell(event.get('forecast'))])
+                     title, forecast_cell(event.get('forecast'))])
         sources.append({'publisher': 'Forex Factory', 'url': FF_FEED})
     try:
         day = next_employment_report(issue)

@@ -44,6 +44,17 @@ class ExtrasTests(unittest.TestCase):
         self.assertEqual({'Federal Reserve', 'Forex Factory', 'U.S. Bureau of Labor Statistics'},
                          {s['publisher'] for s in sources})
 
+    def test_the_designate_speech_is_translated(self):
+        issue = date(2026, 12, 7)
+        events = [event(issue, 15, 'EUR', 'High', 'ECB President-Designate Hernandez de Cos Speaks'),
+                  event(issue, 15, 'EUR', 'High', 'ECB President-Designate Someone Else Speaks')]
+        with patch.object(daily_extras, 'next_employment_report', return_value=None), \
+                patch.object(daily_extras, 'next_fomc_decision', return_value=None):
+            rows, _ = daily_extras.forward_rows(issue, events)
+        titles = [row[3] for row in rows]
+        self.assertIn('Ομιλία του ορισθέντος προέδρου της ΕΚΤ Πάμπλο Ερνάντεθ ντε Κος', titles)
+        self.assertIn('Ομιλία του ορισθέντος προέδρου της ΕΚΤ Someone Else', titles)
+
     def test_has_release_is_session_scoped(self):
         events = [event(date(2026, 12, 1), 17, 'USD', 'Medium', 'JOLTS Job Openings')]
         self.assertTrue(daily_extras.has_release(events, date(2026, 12, 1), 'JOLTS'))

@@ -24,12 +24,18 @@ class EditorResult(NamedTuple):
     candidate: dict | None = None
 
 
+def condition_name(condition):
+    declaration = condition['declaration']
+    if write_daily.mentions(declaration, condition['names']):
+        return declaration
+    return condition['names'][0]
+
+
 def declare(payload, reading):
     """Append one administrative line naming every Π9 trigger with {news:none}."""
-    safe = [next((n for n in c['names'] if not any(ch.isdigit() for ch in n)), c['names'][0])
-            for c in write_daily.cause_conditions(payload)]
+    safe = [condition_name(c) for c in write_daily.cause_conditions(payload)]
     if safe:
-        tail = ' και ο κλάδος τεχνολογίας' if 'nvidia' in safe else ''
+        tail = ' και ο κλάδος τεχνολογίας' if any('nvidia' in s.lower() for s in safe) else ''
         reading += ('\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + tail + ' {news:none}')
     return reading
 
@@ -79,6 +85,31 @@ class DailyEditorGateTests(unittest.TestCase):
         for changed in (dict(candidate, headline='Αλλαγμένος τίτλος'), dict(candidate, watch=[])):
             with self.assertRaisesRegex(ValueError, 'does not match'):
                 write_daily.check_release_editorial(raw, self.payload, changed)
+
+    def test_targeted_correction_persists_the_full_strictly_validated_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ISSUE
+            folder.mkdir()
+            (folder / SOURCE.name).write_bytes(self.raw_payload)
+            original = dict(self.draft, reading=declare(self.payload, self.draft['reading']),
+                            eu_para='Η Ευρώπη υποχώρησε.')
+            corrected_eu = 'Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.'
+            responses = [json.dumps(original, ensure_ascii=False),
+                         json.dumps({'eu_para': corrected_eu}, ensure_ascii=False)]
+            stderr = io.StringIO()
+            with (patch.object(write_daily, 'OUT', Path(tmp)),
+                  patch.object(write_daily, 'call_astra', side_effect=responses),
+                  redirect_stdout(io.StringIO()), redirect_stderr(stderr)):
+                status = write_daily.main(['--issue', ISSUE])
+            self.assertEqual(status, 0, stderr.getvalue())
+            review = folder / 'editor-review'
+            accepted = (review / 'editor-response.txt').read_text(encoding='utf-8')
+            parsed = write_daily.parse_prose(accepted)
+            self.assertIn('headline', parsed)
+            self.assertEqual(parsed['eu_para'], corrected_eu)
+            self.assertEqual(parsed['headline'], original['headline'])
+            candidate = json.loads((review / SOURCE.name).read_text())
+            write_daily.check_release_editorial(accepted, self.payload, candidate)
 
     def test_pdf_gate_still_rejects_forbidden_prose_with_a_valid_headline(self):
         result = self.run_editor({'eu_para': 'Αγοράστε τον δείκτη, όπως έδειξε ο DAX {market:eu-dax}.'}, dry=False)
@@ -917,3 +948,121 @@ class VixOnlyTests(unittest.TestCase):
     def test_a_line_naming_vix_and_another_instrument_is_not_exempt(self):
         self.assertFalse(write_daily.vix_only('Ο VIX και ο χρυσός κινήθηκαν αντίθετα'))
         self.assertTrue(write_daily.vix_only('Ο VIX ενισχύθηκε απότομα'))
+
+
+class NoneDespiteItemsTests(unittest.TestCase):
+    """R21: a declaration that contradicts a covering item gets one correction, then is recorded."""
+
+    PACKET = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 01:49',
+                         'title': 'Gold Drops With Stocks After Bitcoin Rout'}], 'feeds': []}
+
+    def prose(self):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                    reading='Η συνεδρίαση κύλησε ήρεμα {news:bbg-5}', us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para='Ο χρυσός κινήθηκε ανοδικά {news:none}',
+                    overnight='Χωρίς κινήσεις.')
+
+    def payload(self):
+        return {'comm_rows': [['Χρυσός (GCG27)', '1', '1', '+2,48%']]}
+
+    def test_a_covering_item_forces_the_correction(self):
+        with self.assertRaisesRegex(ValueError, 'covers it'):
+            write_daily.check_cause(self.prose(), self.payload(), self.PACKET)
+
+    def test_after_the_correction_the_declaration_is_recorded(self):
+        audit = {}
+        write_daily.check_cause(self.prose(), self.payload(), self.PACKET, audit,
+                                allow_none_despite=True)
+        self.assertEqual(audit['none_despite_items'][0]['items'], ['bbg-5'])
+
+
+class SectorCodeGateTests(unittest.TestCase):
+    def payload(self):
+        return {'sectors_eu': [['Τεχνολογία', 1.86]]}
+
+    def prose(self, eu):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                    us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para=eu,
+                    comm_head='Εμπορεύματα', comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+
+    def test_a_named_eu_sector_needs_its_code(self):
+        with self.assertRaisesRegex(ValueError, 'without its'):
+            write_daily.check_sector_codes(self.prose('Η ευρωπαϊκή τεχνολογία ενισχύθηκε αισθητά.'),
+                                           self.payload())
+        write_daily.check_sector_codes(
+            self.prose('Η ευρωπαϊκή τεχνολογία {market:sec-eu-technology} ενισχύθηκε αισθητά.'),
+            self.payload())
+
+    def test_the_aggregated_declaration_sentence_is_exempt(self):
+        write_daily.check_sector_codes(
+            self.prose('Για τις κινήσεις της τεχνολογίας δεν εντοπίστηκε δημοσιευμένη αιτία '
+                       'στις πηγές μας.'), self.payload())
+
+
+class AttributionRepeatTests(unittest.TestCase):
+    def test_a_repeated_source_becomes_op(self):
+        packet = {'items': [{'id': 'bbg-5', 'feed': 'Bloomberg Markets', 'athens': '04/12 01:49',
+                             'title': 'Gold Drops'}], 'feeds': []}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                     reading='Ο χρυσός κινήθηκε {news:bbg-5}. Το ασήμι ακολούθησε {news:bbg-5}.',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Σταθερή εικόνα.', comm_head='Εμπορεύματα', comm_para='Η εικόνα.',
+                     overnight='Χωρίς κινήσεις.')
+        text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
+                                            '', write_daily.news_refs(packet))
+        self.assertIn('(Bloomberg Markets, 04/12 01:49)', text['reading'])
+        self.assertIn('(ό.π.)', text['reading'])
+
+
+class KeywordBoundaryTests(unittest.TestCase):
+    """Review #3: keywords must respect word boundaries; futures need an index word."""
+
+    def prose(self, overnight='Χωρίς κινήσεις.', comm='Η εικόνα.'):
+        return dict(headline='{market:us-spx} — ήρεμη συνεδρίαση',
+                    reading='Η συνεδρίαση κύλησε ήρεμα {news:bbg-8}', us_head='ΗΠΑ',
+                    us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη', eu_para='Σταθερή εικόνα.',
+                    comm_head='Εμπορεύματα', comm_para=comm, overnight=overnight)
+
+    def test_treasuries_down_does_not_cover_the_futures(self):
+        packet = {'items': [{'id': 'mw-2', 'feed': 'MarketWatch', 'athens': '07/12 01:00',
+                             'title': 'Treasuries down as traders await data'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('futures ≥1% (Nasdaq 100)', packet), [])
+
+    def test_turmoil_does_not_cover_brent(self):
+        packet = {'items': [{'id': 'rz-1', 'feed': 'Rigzone', 'athens': '07/12 01:00',
+                             'title': 'Market turmoil deepens as traders wait'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('Brent ≥2%', packet), [])
+        oil = {'items': [{'id': 'rz-2', 'feed': 'Rigzone', 'athens': '07/12 01:00',
+                          'title': 'Oil slides on inventory build'}], 'feeds': []}
+        self.assertEqual(write_daily.covering_items('Brent ≥2%', oil), ['rz-2'])
+
+
+class SectorCollisionTests(unittest.TestCase):
+    """Review #3: «βασικοί πόροι»/«τράπεζες» must not match «βασικοί δείκτες»/«Τράπεζα». """
+
+    def test_basic_indices_do_not_demand_the_basic_resources_code(self):
+        payload = {'sectors_eu': [['Βασικοί πόροι', 1.6]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Παρά την ήπια άνοδο των βασικών δεικτών της περιοχής.', comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        write_daily.check_sector_codes(prose, payload)
+
+    def test_the_bank_of_england_is_not_the_banks_sector(self):
+        payload = {'sectors_eu': [['Τράπεζες', -1.6]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para='Η Τράπεζα της Αγγλίας μίλησε για τον πληθωρισμό.', comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        write_daily.check_sector_codes(prose, payload)
+
+    def test_the_code_must_accompany_the_naming_sentence(self):
+        payload = {'sectors_eu': [['Τεχνολογία', 1.86]]}
+        prose = dict(headline='{market:us-spx} — ήρεμη συνεδρίαση', reading='Ήρεμη συνεδρίαση {news:none}',
+                     us_head='ΗΠΑ', us_paras=['Πρώτη.', 'Δεύτερη.'], eu_head='Ευρώπη',
+                     eu_para=('Η τεχνολογία ενισχύθηκε. Ο κλάδος τεχνολογίας έκλεισε ανοδικά '
+                              '{market:sec-eu-technology}.'), comm_head='Εμπορεύματα',
+                     comm_para='Η εικόνα.', overnight='Χωρίς κινήσεις.')
+        with self.assertRaisesRegex(ValueError, 'same or previous'):
+            write_daily.check_sector_codes(prose, payload)
