@@ -6,13 +6,15 @@ proof of a print. In particular FX uses the FOREX session-date convention; a
 provider holiday/no-print is a hold, not permission to skip to an older bar.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from math import isfinite
 import re
 from zoneinfo import ZoneInfo
 
 ATHENS = ZoneInfo('Europe/Athens')
+JPY_ALIASES = frozenset({'JPY=X', 'USDJPY=X'})
+JPY_ATHENS_CUT = 'athens_midnight'
 US_FUTURES = {'ES': 'S&P 500', 'NQ': 'Nasdaq 100', 'YM': 'Dow Jones'}
 # Yahoo .NYM BZ is NYMEX Last Day Financial Brent, not ICE Brent.
 # The NYMEX energy calendar supplies session dates; the CME notice supplies
@@ -51,6 +53,12 @@ def timestamp(value):
     if not isinstance(value, datetime) or value.utcoffset() is None:
         raise MarketDataError('missing timezone-aware provider timestamp')
     return value.astimezone(timezone.utc)
+
+
+def jpy_midnight_window(session):
+    """USD/JPY report cut: the bar ending at Athens midnight after the session."""
+    end = datetime.combine(iso_day(session) + timedelta(days=1), time.min, ATHENS).astimezone(timezone.utc)
+    return end - timedelta(hours=1), end
 
 
 def price(value):

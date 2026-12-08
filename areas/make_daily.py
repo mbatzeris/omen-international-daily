@@ -360,6 +360,12 @@ def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
         item = {'symbol': symbol, 'source': record['source'], 'calendar': calendar,
                 'date': current, 'prev_date': prior, 'close': market.price(observations[current]['close']),
                 'prev': market.price(observations[prior]['close'])} | bases.get(t, {})
+        if 'fx_cut' in record:
+            item.update(fx_cut=record['fx_cut'], vendor_symbol=record.get('vendor_symbol'),
+                        fx_windows={d: {k: observations[d].get(k) for k in ('bar_started_at', 'bar_ended_at')}
+                                    for d in (prior, current)})
+            if 'hourly_evidence_sha256' in record:
+                item['hourly_evidence_sha256'] = record['hourly_evidence_sha256']
         if t in cfg:
             item['contract'] = cfg[t]
         if t in ('^GSPC', 'NVDA') and 'low' in observations[current]:
@@ -662,7 +668,9 @@ def build_payload(evidence, inputs):
         payload['cash_dates'] = {'us': day, 'eu': eu_day}
         payload['kicker'] = dated_kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_closed else '')
         payload['comm_close_label'], payload['comm_prev_label'] = 'Κλείσιμο', 'Προηγ.'
-        payload['comm_source'] = 'Yahoo Finance (συμβόλαια, συνάλλαγμα· FX 16:00 Νέας Υόρκης) · U.S. Treasury (αποδόσεις).'
+        fx_label = ('EUR/USD 16:00 Νέας Υόρκης · USD/JPY 00:00 Αθήνας'
+                    if session['JPY=X'].get('fx_cut') == market.JPY_ATHENS_CUT else 'FX 16:00 Νέας Υόρκης')
+        payload['comm_source'] = f'Yahoo Finance (συμβόλαια, συνάλλαγμα· {fx_label}) · U.S. Treasury (αποδόσεις).'
         if dxy:
             payload['comm_source'] += (' DXY: Yahoo Finance' +
                                        (f', υψηλό από {dxy["high_since"]}' if dxy.get('high_since') else '') + '.')
@@ -792,6 +800,18 @@ def _validate_dates(evidence):
         if (row['calendar'], row['date'], row['prev_date'], row['symbol'], row.get('contract'), row['source']) != (
                 calendar, current, prior, symbol, cfg, market.yahoo_source(symbol)) or cutoff < hours['market_close']:
             raise MarketDataError(f'{t}: observation date/calendar/contract mismatch')
+        if 'fx_cut' in row:
+            windows = row.get('fx_windows')
+            if (not venue_dated or t != 'JPY=X' or row['fx_cut'] != market.JPY_ATHENS_CUT
+                    or row.get('vendor_symbol') not in market.JPY_ALIASES
+                    or not isinstance(windows, dict) or set(windows) != {current, prior}):
+                raise MarketDataError(f'{t}: invalid USD/JPY cutoff evidence')
+            for observed_day, window in windows.items():
+                expected = market.jpy_midnight_window(observed_day)
+                if (not isinstance(window, dict)
+                        or (market.timestamp(window.get('bar_started_at')), market.timestamp(window.get('bar_ended_at'))) != expected
+                        or expected[1] > cutoff):
+                    raise MarketDataError(f'{t}: wrong Athens midnight bar for {observed_day}')
         if venue_dated:
             regional_day = evidence['eu_day'] if t in EU_SECT or t in dict(INDICES[4:]) else day
             grouped = t in EU_SECT or t in US_SECT or t in dict(INDICES) or t == 'NVDA'
@@ -902,6 +922,9 @@ def _validate_display(payload, evidence):
     if (payload['issue_date'], payload['report_date'], payload['comm_close_label'], payload['comm_prev_label']) != (
             issue, day, *columns):
         raise MarketDataError('display dates do not match evidence')
+    if ('USD/JPY 00:00 Αθήνας' in payload['comm_source']) != (
+            session['JPY=X'].get('fx_cut') == market.JPY_ATHENS_CUT):
+        raise MarketDataError('displayed USD/JPY cutoff does not match evidence')
     asia = [(t, name) for t, name in ASIA if snapshots.get(t, {}).get('status') == 'closed']
     if venue_dated and (payload.get('cash_dates') != {'us': day, 'eu': evidence['eu_day']}
                         or payload.get('kicker') != kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia else '')):

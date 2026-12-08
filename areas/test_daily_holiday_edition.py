@@ -77,3 +77,22 @@ class HolidayEditionTests(unittest.TestCase):
         calendar = data.market.FUTURE_CAL['BZ']
         self.assertEqual(data.completed(calendar, at), ['2026-11-24', '2026-11-25'])
         self.assertFalse(data.market.no_daily_reference('ICE', '2026-11-26'))
+
+    def test_yen_cutoff_disclosure_and_dates_follow_frozen_evidence(self):
+        at, contracts, snap = self.fixture()
+        record = snap['yahoo']['JPY=X']
+        record.update(fx_cut=data.market.JPY_ATHENS_CUT, vendor_symbol='USDJPY=X')
+        for day, row in record['observations'].items():
+            start, end = data.market.jpy_midnight_window(day)
+            row.update(bar_started_at=start.isoformat(), bar_ended_at=end.isoformat())
+        evidence = daily.venue_evidence(at, contracts, snap)
+        payload = daily.build_payload(evidence, {})
+        self.assertIn('EUR/USD 16:00 Νέας Υόρκης · USD/JPY 00:00 Αθήνας', payload['comm_source'])
+        daily.validate_market_data(payload, evidence)
+        without_label = payload | {'comm_source': payload['comm_source'].replace('USD/JPY 00:00 Αθήνας', '')}
+        with self.assertRaisesRegex(ValueError, 'displayed USD/JPY cutoff'):
+            daily.validate_market_data(without_label, evidence)
+        window = evidence['session']['JPY=X']['fx_windows']['2026-11-26']
+        window['bar_ended_at'] = '2026-11-26T23:00:00+02:00'
+        with self.assertRaisesRegex(ValueError, 'wrong Athens midnight bar'):
+            daily.validate_market_data(payload, evidence)
