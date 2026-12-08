@@ -1,6 +1,7 @@
 """Scheduled International Markets collection and review; never dispatch a PDF."""
 import json
 from hashlib import sha256
+import shutil
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -53,11 +54,16 @@ def main() -> int:
         return 0
     try:
         settings = json.loads((ROOT / 'assets/market-futures.json').read_text(encoding='utf-8'))
+        # Step 1: one private attempt parent per invocation; prep is read-only.
+        work = ROOT / 'work/edition-attempts'
+        work.mkdir(parents=True, exist_ok=True)
+        attempt = Path(mkdtemp(prefix='review-', dir=work))
+        bundle = attempt / 'inputs' / str(issue)
+        prepared = ROOT / 'work/review-inputs' / str(issue)
+        calendar = prepared / 'calendar.json'
         snap_path, snap = data.collect(now, ROOT / 'outputs/market-data', settings['contracts'])
-        bundle = ROOT / 'work/review-inputs' / str(issue)
-        calendar = bundle / 'calendar.json'
         reasons = hold_reasons(issue, snap, calendar)
-        if snapshot_is_stale(now, snap['started_at']):
+        if snapshot_is_stale(datetime.now(cal.ATHENS), snap['started_at']):
             reasons.append(f'Το στιγμιότυπο είναι παλιότερο από 20 λεπτά ({snap["started_at"]}).')
         if any('Yahoo Finance' in r for r in reasons):
             # One bounded retry: Yahoo occasionally serves a bad FX bar or a
@@ -66,26 +72,32 @@ def main() -> int:
             now = datetime.now(cal.ATHENS)
             snap_path, snap = data.collect(now, ROOT / 'outputs/market-data', settings['contracts'])
             reasons = hold_reasons(issue, snap, calendar)
-        payload = bundle / f'daily-{issue}.json'
-        evidence = bundle / f'market-evidence-{issue}.json'
+            if snapshot_is_stale(datetime.now(cal.ATHENS), snap['started_at']):
+                reasons.append(f'Το στιγμιότυπο είναι παλιότερο από 20 λεπτά ({snap["started_at"]}).')
         if not reasons:
-            # U1: always rebuild the bundle from the 08:40 snapshot. The 07:00
-            # bundle may be complete but stale (no futures); reusing it silently
-            # was the 07/12 incident.
+            # Stage a private copy of the staged prep inputs; never fall back
+            # to a prepared payload, market evidence or news packet.
+            bundle.mkdir(parents=True)
+            shutil.copyfile(calendar, bundle / 'calendar.json')
+            (bundle / 'inputs.json').write_text(json.dumps({'contracts': settings['contracts']},
+                                                           ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            for name in ('econ', 'forward', 'dxy'):
+                source = prepared / f'{name}.json'
+                if source.is_file():
+                    shutil.copyfile(source, bundle / f'{name}.json')
             import subprocess
-            bundle.mkdir(parents=True, exist_ok=True)
-            inputs_path = bundle / 'inputs.json'
-            if not inputs_path.exists():
-                inputs_path.write_text(json.dumps({'contracts': settings['contracts']},
-                                                  ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
             run = subprocess.run([str(ROOT / '.venv-daily/bin/python'), '-B', str(ROOT / 'areas/make_daily.py'),
                                   '--collector-snapshot', str(snap_path), '--issue', str(issue),
                                   '--inputs', str(bundle / 'inputs.json'), '--out-dir', str(bundle)],
                                  capture_output=True, text=True, timeout=300)
+            payload = bundle / f'daily-{issue}.json'
+            evidence = bundle / f'market-evidence-{issue}.json'
             if run.returncode != 0:
                 detail = ' '.join(line for line in run.stderr.splitlines()
                                   if 'Warning' not in line and '_prepare_regular_market_times' not in line)
                 reasons.append('Το πακέτο τιμών δεν χτίστηκε από το snapshot του 08:40: ' + detail[:200])
+            elif not payload.is_file() or not evidence.is_file():
+                reasons.append('Το πακέτο τιμών δεν χτίστηκε πλήρως από το snapshot του 08:40.')
             else:
                 print(f'{title} — Το πακέτο τιμών χτίστηκε επιτόπου από το snapshot των 08:40.')
         if reasons:
@@ -103,10 +115,8 @@ def main() -> int:
         dispatch._curve_only_treasury(json.loads(evidence.read_bytes()))
         snapshot_note = {'snapshot': snap_path.name, 'snapshot_at': snap['started_at'],
                          'snapshot_sha256': sha256(snap_path.read_bytes()).hexdigest()}
-        work = ROOT / 'work/edition-attempts'
-        work.mkdir(parents=True, exist_ok=True)
-        out = Path(mkdtemp(prefix='review-', dir=work)) / str(issue)
-        run(payload, evidence, calendar, out, extra_notes=snapshot_note)
+        run(payload, evidence, bundle / 'calendar.json', attempt / 'rehearsal' / str(issue),
+            extra_notes=snapshot_note)
         print(f'{title} — Ο έλεγχος έκδοσης ολοκληρώθηκε χωρίς αποστολή PDF.')
     except (KeyError, OSError, TypeError, ValueError) as exc:
         reason = ' '.join(str(exc).split()).replace('MEDIA:', '')[:320]
