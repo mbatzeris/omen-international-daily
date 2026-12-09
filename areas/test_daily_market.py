@@ -113,6 +113,11 @@ class DailyMarketTests(unittest.TestCase):
                     for i, d in enumerate(pull.completed(calendar, at))}
             yahoo[symbol] = {'source': daily.market.yahoo_source(symbol), 'calendar': calendar,
                              'observations': rows}
+        yen = yahoo['JPY=X']
+        yen.update(fx_cut=daily.market.JPY_NY_CUT, vendor_symbol='JPY=X')
+        for day, row in yen['observations'].items():
+            start, end = daily.market.jpy_ny_window(day)
+            row.update(bar_started_at=start.isoformat(), bar_ended_at=end.isoformat())
         dates = pull.completed(daily.RATES_CAL, at)
         rows = ({'2026-11-23': {t: 4.0 for t in daily.FRED_RATES},
                  '2026-11-24': {t: 4.1 for t in daily.FRED_RATES}} if lag else
