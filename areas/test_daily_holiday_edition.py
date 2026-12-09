@@ -29,6 +29,11 @@ class HolidayEditionTests(unittest.TestCase):
         for symbol, calendar in symbols.items():
             rows = {d: {'close': float(100+i), 'low': 99.} for i, d in enumerate(data.completed(calendar, at))}
             quotes[symbol] = {'source': data.market.yahoo_source(symbol), 'calendar': calendar, 'observations': rows}
+        yen = quotes['JPY=X']
+        yen.update(fx_cut=data.market.JPY_NY_CUT, vendor_symbol='JPY=X')
+        for day, row in yen['observations'].items():
+            start, end = data.market.jpy_ny_window(day)
+            row.update(bar_started_at=start.isoformat(), bar_ended_at=end.isoformat())
         dates = data.completed(daily.RATES_CAL, at)
         treasury = {'source': daily.treasury_url('2026'),
                     'rows': {d: dict.fromkeys(daily.FRED_RATES, 4.0) for d in dates},
@@ -58,6 +63,8 @@ class HolidayEditionTests(unittest.TestCase):
                               ' '.join(' '.join(page.get_text().split()) for page in doc))
                 self.assertIn('χωρίς ημερήσιο διακανονισμό 26/11',
                               ' '.join(' '.join(page.get_text().split()) for page in doc))
+                self.assertIn('FX 16:00 Νέας Υόρκης',
+                              ' '.join(' '.join(page.get_text().split()) for page in doc))
         payload['index_rows'][0][0] = 'ΗΠΑ · ΚΛΕΙΣΙΜΟ 26/11'
         with self.assertRaises(ValueError):
             daily.validate_market_data(payload, evidence)
@@ -81,18 +88,18 @@ class HolidayEditionTests(unittest.TestCase):
     def test_yen_cutoff_disclosure_and_dates_follow_frozen_evidence(self):
         at, contracts, snap = self.fixture()
         record = snap['yahoo']['JPY=X']
-        record.update(fx_cut=data.market.JPY_ATHENS_CUT, vendor_symbol='USDJPY=X')
+        record.update(fx_cut=data.market.JPY_NY_CUT, vendor_symbol='USDJPY=X')
         for day, row in record['observations'].items():
-            start, end = data.market.jpy_midnight_window(day)
+            start, end = data.market.jpy_ny_window(day)
             row.update(bar_started_at=start.isoformat(), bar_ended_at=end.isoformat())
         evidence = daily.venue_evidence(at, contracts, snap)
         payload = daily.build_payload(evidence, {})
-        self.assertIn('EUR/USD 16:00 Νέας Υόρκης · USD/JPY 00:00 Αθήνας', payload['comm_source'])
+        self.assertIn('FX 16:00 Νέας Υόρκης', payload['comm_source'])
         daily.validate_market_data(payload, evidence)
-        without_label = payload | {'comm_source': payload['comm_source'].replace('USD/JPY 00:00 Αθήνας', '')}
+        without_label = payload | {'comm_source': payload['comm_source'].replace('FX 16:00 Νέας Υόρκης', '')}
         with self.assertRaisesRegex(ValueError, 'displayed USD/JPY cutoff'):
             daily.validate_market_data(without_label, evidence)
         window = evidence['session']['JPY=X']['fx_windows']['2026-11-26']
-        window['bar_ended_at'] = '2026-11-26T23:00:00+02:00'
-        with self.assertRaisesRegex(ValueError, 'wrong Athens midnight bar'):
+        window['bar_ended_at'] = '2026-11-27T00:00:00+02:00'
+        with self.assertRaisesRegex(ValueError, 'wrong New York 16:00 bar'):
             daily.validate_market_data(payload, evidence)

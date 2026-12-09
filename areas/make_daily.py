@@ -668,8 +668,7 @@ def build_payload(evidence, inputs):
         payload['cash_dates'] = {'us': day, 'eu': eu_day}
         payload['kicker'] = dated_kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_closed else '')
         payload['comm_close_label'], payload['comm_prev_label'] = 'Κλείσιμο', 'Προηγ.'
-        fx_label = ('EUR/USD 16:00 Νέας Υόρκης · USD/JPY 00:00 Αθήνας'
-                    if session['JPY=X'].get('fx_cut') == market.JPY_ATHENS_CUT else 'FX 16:00 Νέας Υόρκης')
+        fx_label = 'FX 16:00 Νέας Υόρκης'
         payload['comm_source'] = f'Yahoo Finance (συμβόλαια, συνάλλαγμα· {fx_label}) · U.S. Treasury (αποδόσεις).'
         if dxy:
             payload['comm_source'] += (' DXY: Yahoo Finance' +
@@ -800,18 +799,20 @@ def _validate_dates(evidence):
         if (row['calendar'], row['date'], row['prev_date'], row['symbol'], row.get('contract'), row['source']) != (
                 calendar, current, prior, symbol, cfg, market.yahoo_source(symbol)) or cutoff < hours['market_close']:
             raise MarketDataError(f'{t}: observation date/calendar/contract mismatch')
+        if venue_dated and t == 'JPY=X' and 'fx_cut' not in row:
+            raise MarketDataError(f'{t}: missing USD/JPY cutoff evidence')
         if 'fx_cut' in row:
             windows = row.get('fx_windows')
-            if (not venue_dated or t != 'JPY=X' or row['fx_cut'] != market.JPY_ATHENS_CUT
+            if (not venue_dated or t != 'JPY=X' or row['fx_cut'] != market.JPY_NY_CUT
                     or row.get('vendor_symbol') not in market.JPY_ALIASES
                     or not isinstance(windows, dict) or set(windows) != {current, prior}):
                 raise MarketDataError(f'{t}: invalid USD/JPY cutoff evidence')
             for observed_day, window in windows.items():
-                expected = market.jpy_midnight_window(observed_day)
+                expected = market.jpy_ny_window(observed_day)
                 if (not isinstance(window, dict)
                         or (market.timestamp(window.get('bar_started_at')), market.timestamp(window.get('bar_ended_at'))) != expected
                         or expected[1] > cutoff):
-                    raise MarketDataError(f'{t}: wrong Athens midnight bar for {observed_day}')
+                    raise MarketDataError(f'{t}: wrong New York 16:00 bar for {observed_day}')
         if venue_dated:
             regional_day = evidence['eu_day'] if t in EU_SECT or t in dict(INDICES[4:]) else day
             grouped = t in EU_SECT or t in US_SECT or t in dict(INDICES) or t == 'NVDA'
@@ -922,8 +923,9 @@ def _validate_display(payload, evidence):
     if (payload['issue_date'], payload['report_date'], payload['comm_close_label'], payload['comm_prev_label']) != (
             issue, day, *columns):
         raise MarketDataError('display dates do not match evidence')
-    if ('USD/JPY 00:00 Αθήνας' in payload['comm_source']) != (
-            session['JPY=X'].get('fx_cut') == market.JPY_ATHENS_CUT):
+    if ('USD/JPY 00:00 Αθήνας' in payload['comm_source'] or
+            (session['JPY=X'].get('fx_cut') == market.JPY_NY_CUT and
+             'FX 16:00 Νέας Υόρκης' not in payload['comm_source'])):
         raise MarketDataError('displayed USD/JPY cutoff does not match evidence')
     asia = [(t, name) for t, name in ASIA if snapshots.get(t, {}).get('status') == 'closed']
     if venue_dated and (payload.get('cash_dates') != {'us': day, 'eu': evidence['eu_day']}

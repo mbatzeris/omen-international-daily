@@ -85,7 +85,7 @@ def fx_close(symbol, dates):
     return out
 
 
-def fetch_jpy_midnight(dates, record, at=None):
+def fetch_jpy_ny(dates, record, at=None):
     """Use the verified hourly instrument directly; don't gate it on a daily bar."""
     import yfinance as yf
     from yfinance.exceptions import YFException
@@ -102,7 +102,7 @@ def fetch_jpy_midnight(dates, record, at=None):
             raise ValueError('Yahoo USD/JPY furnished no timezone-aware hourly bars')
         obs = {}
         for day in dates:
-            start, end = market.jpy_midnight_window(day)
+            start, end = market.jpy_ny_window(day)
             if at is not None and end > market.timestamp(at):
                 continue
             matching = bars.loc[bars.index == start]
@@ -115,10 +115,10 @@ def fetch_jpy_midnight(dates, record, at=None):
             obs[day] = {'close': close, 'bar_started_at': start.astimezone(market.ATHENS).isoformat(),
                         'bar_ended_at': end.astimezone(market.ATHENS).isoformat()}
         missing = sorted(set(dates) - obs.keys())
-        record.update(observations=obs, missing=missing, fx_cut=market.JPY_ATHENS_CUT,
+        record.update(observations=obs, missing=missing, fx_cut=market.JPY_NY_CUT,
                       vendor_symbol=meta['symbol'], timezone=meta.get('exchangeTimezoneName'))
         if missing:
-            record['error'] = 'exact USD/JPY bar ending at 00:00 Athens unavailable: ' + ', '.join(missing)
+            record['error'] = 'exact USD/JPY bar ending at 16:00 New York unavailable: ' + ', '.join(missing)
         else:
             record['status'] = 'ok'
     except (YFException, ValueError, OSError, KeyError, TypeError) as exc:
@@ -158,7 +158,7 @@ def fetch_yahoo(symbol, calendar, dates, *, at=None):
     if len(dates) != 2:
         return record | {'error': 'two completed sessions required'}
     if symbol == 'JPY=X':
-        return fetch_jpy_midnight(dates, record, at)
+        return fetch_jpy_ny(dates, record, at)
     start, end = dates[0], str(market.iso_day(dates[-1]) + timedelta(days=1))
     exact = [(d, str(market.iso_day(d) + timedelta(days=1))) for d in dates]
     windows = [(start, end), (str(market.iso_day(start) - timedelta(days=4)),

@@ -13,8 +13,9 @@ import re
 from zoneinfo import ZoneInfo
 
 ATHENS = ZoneInfo('Europe/Athens')
+NEW_YORK = ZoneInfo('America/New_York')
 JPY_ALIASES = frozenset({'JPY=X', 'USDJPY=X'})
-JPY_ATHENS_CUT = 'athens_midnight'
+JPY_NY_CUT = 'ny_1600'
 US_FUTURES = {'ES': 'S&P 500', 'NQ': 'Nasdaq 100', 'YM': 'Dow Jones'}
 # Yahoo .NYM BZ is NYMEX Last Day Financial Brent, not ICE Brent.
 # The NYMEX energy calendar supplies session dates; the CME notice supplies
@@ -55,9 +56,12 @@ def timestamp(value):
     return value.astimezone(timezone.utc)
 
 
-def jpy_midnight_window(session):
-    """USD/JPY report cut: the bar ending at Athens midnight after the session."""
-    end = datetime.combine(iso_day(session) + timedelta(days=1), time.min, ATHENS).astimezone(timezone.utc)
+def jpy_ny_window(session):
+    """USD/JPY report cut: the bar ending at 16:00 New York on the session date.
+
+    DST transitions are resolved by ZoneInfo for the exact session date.
+    """
+    end = datetime.combine(iso_day(session), time(16, 0), NEW_YORK).astimezone(timezone.utc)
     return end - timedelta(hours=1), end
 
 
