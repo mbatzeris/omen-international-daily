@@ -11,9 +11,11 @@ import json
 import os
 import tempfile
 from datetime import date, datetime, time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+
+from daily_deadline import PUBLICATION_CUTOFF, WINDOW_START
 
 ATHENS = ZoneInfo('Europe/Athens')
 EDITOR = ['gpt-6.2-sol', 'openai-codex', 'high']
@@ -59,7 +61,7 @@ def _clock(now: datetime) -> datetime:
 
 def _window(issue: str, now: datetime) -> None:
     if (now.date().isoformat() != issue or now.weekday() >= 5
-            or not time(8, 40) <= now.time() <= time(8, 45)):
+            or not WINDOW_START <= now.time() <= PUBLICATION_CUTOFF):
         raise ReleaseBlocked('outside the live publication window in Athens')
 
 
@@ -107,14 +109,24 @@ def _snapshot(root: Path, issue: str, session: str, *, live: bool) -> dict[str, 
         if live and name == 'market.json':
             _curve_only_treasury(value)
     edited = _object(data[editor_receipt], editor_receipt)
-    expected = {name: hashes[f'editor-review/{name}'] for name in internal}
+    declared = edited.get('hashes')
+    if not isinstance(declared, dict) or not set(internal) <= set(declared):
+        raise ReleaseBlocked('editor receipt does not declare the mandatory artifacts')
+    verified = {}
+    for name, digest in declared.items():
+        parts = PurePosixPath(name).parts if isinstance(name, str) else ()
+        if len(parts) != 1 or parts[0] in ('', '.', '..') or not isinstance(digest, str):
+            raise ReleaseBlocked(f'editor receipt declares an invalid artifact: {name!r}')
+        raw = _read(root, f'editor-review/{name}')
+        if _digest(raw) != digest:
+            raise ReleaseBlocked(f'editor receipt hash differs: {name}')
+        verified[f'editor-review/{name}'] = digest
     if (edited.get('status') != 'review_only' or edited.get('pdf_gate') != 'passed'
             or edited.get('editor_requested') != EDITOR
             or edited.get('source_payload_sha256') != hashes[fact]
-            or (edited.get('issue'), edited.get('session')) != (issue, session)
-            or edited.get('hashes') != expected):
+            or (edited.get('issue'), edited.get('session')) != (issue, session)):
         raise ReleaseBlocked('editor or PDF receipt does not match the attempt')
-    return hashes
+    return hashes | verified
 
 
 def record_release(root: Path, issue: str, session: str, now: datetime, *, live: bool,
@@ -133,12 +145,23 @@ def record_release(root: Path, issue: str, session: str, now: datetime, *, live:
         result['notes'] = notes
     path = None
     try:
+        existing = root / RECEIPT
+        if existing.exists():
+            # A rehearsal may be upgraded to a live release only when it seals the
+            # same issue, session and bytes; a live or foreign receipt is final.
+            prior = _object(existing.read_bytes(), RECEIPT)
+            if (not live or prior.get('status') != 'rehearsal' or prior.get('issue') != issue
+                    or prior.get('session') != session or prior.get('sha256') != hashes):
+                raise ReleaseBlocked('release receipt could not be created without overwriting')
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as staging:
             path = Path(staging.name)
             staging.write((json.dumps(result, indent=2, sort_keys=True) + '\n').encode('utf-8'))
             staging.flush()
             os.fsync(staging.fileno())
-        os.link(path, receipt)
+        if existing.exists():
+            os.replace(path, receipt)
+        else:
+            os.link(path, receipt)
     except OSError as error:
         raise ReleaseBlocked('release receipt could not be created without overwriting') from error
     finally:

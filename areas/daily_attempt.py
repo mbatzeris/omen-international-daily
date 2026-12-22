@@ -12,7 +12,8 @@ from tempfile import mkdtemp
 import daily_calendar as cal
 import daily_data_pull as data
 import daily_dispatch as dispatch
-from daily_deadline import Budget, DeadlineReached, FINAL_RESERVE, run_worker
+from daily_deadline import (Budget, DeadlineReached, FINAL_RESERVE, PUBLICATION_CUTOFF,
+                            WINDOW_START, run_worker)
 from make_daily import EU_SECT, latest_known_curve
 
 ROOT = data.ROOT
@@ -22,8 +23,8 @@ STALE_SNAPSHOT = timedelta(minutes=20)
 RETRY_WAIT = 45
 RETRY_COLLECTION_FLOOR = 15
 HOLD_MESSAGES = {
-    'outside_window': 'εκτός παραθύρου 08:40–08:45 Αθήνας',
-    'cutoff_reached': 'έληξε το παράθυρο στις 08:45 Αθήνας',
+    'outside_window': f'εκτός παραθύρου {WINDOW_START:%H:%M}–{PUBLICATION_CUTOFF:%H:%M} Αθήνας',
+    'cutoff_reached': f'έληξε το παράθυρο στις {PUBLICATION_CUTOFF:%H:%M} Αθήνας',
     'insufficient_time': 'δεν απομένει αρκετός χρόνος για το βήμα και τους ελέγχους',
     'stage_timeout': 'το βήμα ξεπέρασε τον διαθέσιμο χρόνο',
     'required_inputs_unavailable': 'λείπουν απαιτούμενα επαληθευμένα στοιχεία',
@@ -211,6 +212,22 @@ def main(*, attempt: Path | None = None, progress: Progress | None = None) -> in
     return 0
 
 
+def release_after_rehearsal(attempt: Path, issue: date, now: datetime) -> str | None:
+    """Upgrade a passed rehearsal to a live release; None when sealing is refused."""
+    out = attempt / 'rehearsal' / str(issue)
+    try:
+        session = json.loads((out / 'market.json').read_bytes())['session']
+        prior = json.loads((out / 'release-receipt.json').read_bytes())
+        notes = dict(prior.get('notes') or {})
+        notes['attempt_id'] = attempt.name
+        dispatch.record_release(out, issue.isoformat(), session, now, live=True, notes=notes)
+        return dispatch.delivery_message(out, now)
+    except (dispatch.ReleaseBlocked, OSError, ValueError, KeyError, TypeError) as exc:
+        reason = ' '.join(str(exc).split()).replace('MEDIA:', '')[:200]
+        print(f'Δεν σφραγίστηκε για αποστολή: {reason}')
+        return None
+
+
 def scheduled_main(*, now=None, monotonic=None) -> int:
     now = now if now is not None else lambda: datetime.now(cal.ATHENS)
     monotonic = monotonic if monotonic is not None else time.monotonic
@@ -257,11 +274,15 @@ def scheduled_main(*, now=None, monotonic=None) -> int:
         'remaining_s': round(budget.remaining(), 3) if budget else 0,
         'started_at': started.isoformat(), 'finished_at': now().isoformat(),
         'cutoff': budget.cutoff.isoformat() if budget else
-        started.replace(hour=8, minute=45, second=0, microsecond=0).isoformat(),
+        datetime.combine(started.date(), PUBLICATION_CUTOFF, cal.ATHENS).isoformat(),
     })
     title = f'Διεθνείς Αγορές · {started:%d/%m}'
     if state['status'] == 'rehearsal_passed':
-        print(f'{title} — Ο έλεγχος έκδοσης ολοκληρώθηκε χωρίς αποστολή PDF.')
+        message = release_after_rehearsal(attempt, started.date(), now())
+        if message:
+            print(message)
+        else:
+            print(f'{title} — Ο έλεγχος πέρασε αλλά η έκδοση δεν σφραγίστηκε για αποστολή.')
     else:
         print(f'{title} — Δημοσίευση σε αναμονή: {HOLD_MESSAGES[state["reason"]]} '
               f'[{state.get("stage", "start")}] ({attempt.name}).')

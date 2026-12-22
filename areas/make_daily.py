@@ -360,6 +360,10 @@ def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
         item = {'symbol': symbol, 'source': record['source'], 'calendar': calendar,
                 'date': current, 'prev_date': prior, 'close': market.price(observations[current]['close']),
                 'prev': market.price(observations[prior]['close'])} | bases.get(t, {})
+        if record.get('fallback'):
+            used = {d: v for d, v in record['fallback'].items() if d in (prior, current)}
+            if used:
+                item['fallback'] = used
         if 'fx_cut' in record:
             item.update(fx_cut=record['fx_cut'], vendor_symbol=record.get('vendor_symbol'),
                         fx_windows={d: {k: observations[d].get(k) for k in ('bar_started_at', 'bar_ended_at')}
@@ -450,6 +454,7 @@ def build_payload(evidence, inputs):
     ndq, spx, dji, nvda_pct = d('^IXIC'), d('^GSPC'), d('^DJI'), d('NVDA')
 
     us = {US_SECT[k]: pct(v['close'], v['prev']) for k, v in session.items() if k in US_SECT}
+    fb_symbols = [t for t, item in session.items() if item.get('fallback')]
     us_sorted = sorted(us.items(), key=lambda kv: -kv[1])
     eu_moves = sorted(((EU_SECT[k], pct(v['close'], v['prev'])) for k, v in eu.items()), key=lambda kv: -kv[1])
 
@@ -625,6 +630,8 @@ def build_payload(evidence, inputs):
         'sectors_eu': [[k, round(v, 2)] for k, v in eu_moves],
         'index_rows': rows, 'index_groups': groups,
         'index_source': 'Yahoo Finance (κλεισίματα)' +
+                        ((' · Κλεισίματα που έλειπαν από το Yahoo: CNBC (προηγούμενο κλείσιμο, '
+                          'πηγή χρηματιστηρίου) για ' + ', '.join(fb_symbols)) if fb_symbols else '') +
                         ('· VIX: CBOE (VIX History CSV)' if evidence.get('vix_source') == 'CBOE' else '') +
                         '. Από αρχές έτους: επίσημη βάση μόνο όπου έχει εγκριθεί. '
                         'Η παύλα δηλώνει ότι δεν υπάρχει ακόμη εγκεκριμένη βάση.',
@@ -726,8 +733,9 @@ def _contracts(inputs, day, issue):
     configured = inputs.get('contracts', {})
     if not isinstance(configured, dict) or set(configured) - set(market.FUTURE_CAL):
         raise MarketDataError('contracts must be a mapping keyed by BZ/CL/GC/SI or ES/NQ/YM')
-    return {t: market.contract_spec(t, configured.get(t), day) for t, _ in COMM} | {
-        t: market.contract_spec(t, configured[t], issue) for t in market.US_FUTURES if t in configured}
+    return {t: market.resolve_contract(t, configured.get(t), day) for t, _ in COMM} | {
+        t: market.resolve_contract(t, configured[t], issue)
+        for t in market.US_FUTURES if t in configured}
 
 
 def _snapshots(issue, contracts, cutoff):

@@ -65,8 +65,11 @@ class DailyRehearsal(unittest.TestCase):
                                         + tail + ' {news:none}')
             clock = [100.0]
             now = datetime.fromisoformat(issue + 'T08:40:00+02:00')
-            budget = Budget.for_window(now, now=lambda: now + timedelta(seconds=clock[0] - 100),
-                                       monotonic=lambda: clock[0])
+            # Keep a five-minute admission budget here: these tests exercise the
+            # tight-deadline behaviour, not the wider publication window.
+            budget = Budget(now + timedelta(minutes=5), clock[0] + 300,
+                            now=lambda: now + timedelta(seconds=clock[0] - 100),
+                            monotonic=lambda: clock[0])
             progress = Progress(root, budget) if scheduled else None
             if scheduled == 'slow_pdf':
                 assert progress is not None

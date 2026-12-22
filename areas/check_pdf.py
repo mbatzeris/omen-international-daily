@@ -22,12 +22,36 @@ FORBIDDEN = ('http', '#', '**', '|', '---', '_', 'Section', 'Insight', 'Chart Da
              'retrieved', 'observed', 'completed session close', 'validated',
              'baseline and current quote', 'επικυρωμένο δείγμα', 'δεν αποδίδεται', 'δεν ενεργοποιείται',
              'σύσταση', 'συστήνουμε', 'τιμή-στόχος', 'περιθώριο ανόδου', 'σημείο εισόδου',
-             'αγοράστε', 'πουλήστε', 'θέση μας', 'αντίσταση', 'στήριξη', 'στόχος', 'κλειδί', 'stop')
+             'αγοράστε', 'πουλήστε', 'θέση μας', 'αντίσταση', 'στήριξη', 'στόχος', 'κλειδί', 'stop',
+             'δεν εντοπίστηκε', 'δεν βρέθηκε', 'δημοσιευμένη αιτία')
 REQUIRED = (('ΤΟ ΘΕΜΑ ΤΗΣ ΗΜΕΡΑΣ', 'Η ΑΝΑΓΝΩΣΗ ΜΑΣ.', 'ΜΕ ΜΙΑ ΜΑΤΙΑ', 'ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ', 'ΗΠΑ'),
             ('OPTIONAL:ΟΙΚΟΝΟΜΙΚΑ ΣΤΟΙΧΕΙΑ', 'Διάγραμμα 1', 'ΕΥΡΩΠΗ ΚΑΙ ΑΣΙΑ'),
             ('ΟΙ ΑΓΟΡΕΣ ΣΕ ΑΡΙΘΜΟΥΣ', 'Δείκτες μετοχών', 'ΕΜΠΟΡΕΥΜΑΤΑ, ΣΥΝΑΛΛΑΓΜΑ, ΟΜΟΛΟΓΑ'),
             ('Σημαντική γνωστοποίηση.',))
 FOOTER = 'Πληροφοριακό σημείωμα — δεν αποτελεί επενδυτική συμβουλή ή σύσταση.'
+
+
+def section_order_failures(text: str, page_count: int) -> list[str]:
+    """All sections present and in document order; flowing pages may shift them."""
+    lines = [' '.join(line.split()) for line in text.splitlines()]
+    positions, missing = [], []
+    for label in (name for group in REQUIRED for name in group):
+        optional = label.startswith('OPTIONAL:')
+        name = label.split(':', 1)[1] if optional else label
+
+        def found(j, name=name):
+            if name == 'ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ':
+                return any(' '.join(lines[j:j + n]) == name for n in (1, 2, 3))
+            return lines[j] == name or (name != 'ΗΠΑ' and lines[j].startswith(name + ' '))
+
+        pos = next((j for j in range(len(lines)) if found(j)), -1)
+        if pos < 0 and not optional:
+            missing.append(name)
+        elif pos >= 0:
+            positions.append(pos)
+    if missing or positions != sorted(positions):
+        return [f'{page_count}-page edition: required sections missing or out of order {missing}']
+    return []
 
 
 def folded(text):
@@ -111,41 +135,8 @@ def main(argv=None):
     pages = [' '.join(pg.get_text().split()) for pg in doc]
     if not pages or DISCLOSURE not in pages[-1]:
         fails.append('full final-page disclosure missing')
-    if len(pages) == len(REQUIRED):
-        for i, (page, expected) in enumerate(zip(doc, REQUIRED), 1):
-            lines = [' '.join(line.split()) for line in page.get_text().splitlines()]
-            def at_heading(j, label):
-                line = lines[j]
-                if label == 'ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ':
-                    return any(' '.join(lines[j:j + n]) == label for n in (1, 2, 3))
-                return line == label or (label != 'ΗΠΑ' and line.startswith(label + ' '))
-
-            positions = []
-            for label in expected:
-                optional = label.startswith('OPTIONAL:')
-                name = label.split(':', 1)[1] if optional else label
-                pos = next((j for j in range(len(lines)) if at_heading(j, name)), -1)
-                if pos >= 0 or not optional:
-                    positions.append(pos)
-            if not positions or min(positions) < 0 or positions != sorted(positions):
-                fails.append(f'p{i} required sections missing or out of order')
-    elif len(pages) == 3:
-        lines = [' '.join(line.split()) for line in text.splitlines()]
-        positions, missing = [], []
-        for label in (name for group in REQUIRED for name in group):
-            optional = label.startswith('OPTIONAL:')
-            name = label.split(':', 1)[1] if optional else label
-            def found(j, name=name):
-                if name == 'ΤΙ ΠΑΡΑΚΟΛΟΥΘΟΥΜΕ ΣΗΜΕΡΑ':
-                    return any(' '.join(lines[j:j + n]) == name for n in (1, 2, 3))
-                return lines[j] == name or (name != 'ΗΠΑ' and lines[j].startswith(name + ' '))
-            pos = next((j for j in range(len(lines)) if found(j)), -1)
-            if pos < 0 and not optional:
-                missing.append(name)
-            elif pos >= 0:
-                positions.append(pos)
-        if missing or positions != sorted(positions):
-            fails.append(f'3-page edition: required sections missing or out of order {missing}')
+    if len(pages) >= 3:
+        fails.extend(section_order_failures(text, len(pages)))
     body = ' '.join(page.replace(FOOTER, '', 1) for page in pages)
     if DISCLOSURE in pages[-1]:
         body = body.replace(DISCLOSURE, '', 1)

@@ -18,10 +18,11 @@ START = datetime(2026, 12, 8, 8, 40, tzinfo=ATHENS)
 
 class WindowAcceptance(unittest.TestCase):
     def test_run_started_after_cutoff_never_launches_worker(self):
+        late = datetime(2026, 12, 8, 10, 50, tzinfo=ATHENS)
         with (tempfile.TemporaryDirectory() as temp,
               patch.object(daily_attempt, 'ROOT', Path(temp)),
               patch.object(daily_attempt, 'run_worker', create=True) as run):
-            result = daily_attempt.scheduled_main(now=lambda: START + timedelta(minutes=5),
+            result = daily_attempt.scheduled_main(now=lambda: late,
                                                   monotonic=lambda: 0)
             self.assertEqual(result, 0)
             run.assert_not_called()
@@ -39,14 +40,14 @@ class WindowAcceptance(unittest.TestCase):
             run.return_value = 7  # worker process failure, not an authoring success
             self.assertEqual(daily_attempt.scheduled_main(now=lambda: now, monotonic=lambda: 4), 0)
             self.assertEqual(run.call_count, 1)
-            self.assertAlmostEqual(run.call_args.args[1].remaining(), 18)
+            self.assertAlmostEqual(run.call_args.args[1].remaining(), 7218)
             result_path, = Path(temp).glob('work/edition-attempts/*/attempt-result.json')
             result = json.loads(result_path.read_bytes())
             self.assertEqual((result['status'], result['reason']), ('hold', 'worker_failed'))
 
     def test_supervisor_names_news_when_its_worker_stalls(self):
         from daily_deadline import run_worker
-        now = START + timedelta(minutes=5, seconds=-.65)
+        now = datetime(2026, 12, 8, 10, 44, 59, 350000, tzinfo=ATHENS)
 
         def stalled_news(command, budget, log):
             attempt = Path(command[-3])
@@ -70,7 +71,7 @@ class WindowAcceptance(unittest.TestCase):
 class RetryAdmission(unittest.TestCase):
     def test_yahoo_retry_wait_is_skipped_when_it_cannot_fit(self):
         from daily_deadline import Budget
-        now = START + timedelta(minutes=4)
+        now = datetime(2026, 12, 8, 10, 44, tzinfo=ATHENS)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / 'assets').mkdir()
@@ -97,7 +98,8 @@ class BudgetTests(unittest.TestCase):
     def test_moving_wall_clock_back_never_adds_time_and_forward_is_respected(self):
         from daily_deadline import Budget, DeadlineReached
         clock = [START, 10]
-        budget = Budget.for_window(START, now=lambda: clock[0], monotonic=lambda: clock[1])
+        budget = Budget(START + timedelta(minutes=5), 310,
+                        now=lambda: clock[0], monotonic=lambda: clock[1])
         clock[:] = [START - timedelta(minutes=2), 290]
         self.assertAlmostEqual(budget.remaining(), 20)
         clock[0] = START + timedelta(minutes=5)
@@ -108,7 +110,7 @@ class BudgetTests(unittest.TestCase):
     def test_admission_checks_whether_work_and_final_reserve_fit(self):
         from daily_deadline import Budget, DeadlineReached
         start = START + timedelta(minutes=4)
-        budget = Budget.for_window(start, now=lambda: start, monotonic=lambda: 0)
+        budget = Budget(start + timedelta(minutes=1), 100, now=lambda: start, monotonic=lambda: 0)
         self.assertEqual(budget.timeout(480, reserve=20), 40)
         with self.assertRaises(DeadlineReached):
             budget.require(45, reserve=20)

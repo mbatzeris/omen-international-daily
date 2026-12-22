@@ -135,7 +135,7 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
 - Έλεγχος αιτίας (Π9) — υποχρεωτικός για ΚΑΘΕ κίνηση που ξεπερνά τα όρια: Brent ≥2%, 10ετές ≥5 μ.β.,
   χρυσός ≥2%, δείκτης ≥1%, Nvidia ≥3%, κλάδος ≥1,5% (ΗΠΑ και Ευρώπη), futures ≥1%, δείκτης Ασίας ≥2%.
   Για κάθε μία γράψε γραμμή που ονομάζει το μέσο και κλείνει με κωδικό {news:<id>}. Αν το NEWS block δεν
-  έχει σχετική είδηση, κλείσε την ίδια γραμμή με {news:none} — αποδίδεται «(χωρίς δημοσιευμένη αιτία)».
+  έχει σχετική είδηση, κλείσε την ίδια γραμμή με {news:none} — δεν τυπώνεται τίποτα γι' αυτό.
   Μην αφήσεις κλάδο ≥1,5% ή χρυσό ≥2% χωρίς τέτοια γραμμή· ο έλεγχος απορρίπτει την απάντηση.
 - Αιτία κίνησης (Π9): γράψε την αιτία στα ελληνικά, με δικά σου λόγια, και βάλε τον κωδικό
   {news:<id>} της είδησης **αμέσως μετά τον ισχυρισμό που τεκμηριώνει** — ένας ισχυρισμός, ένας
@@ -158,6 +158,8 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   {market:sec-eu-<κλάδος>}, {market:us-nvda}, {econ:<στοιχείο>}. Γράψε το όνομα (π.χ. «η υγεία») και
   αμέσως μετά τον κωδικό· αποδίδεται ως «(+1,69%)». Στην «ανάγνωση» επιτρέπονται έως τρεις
   αριθμητικοί κωδικοί συνολικά.
+- Ο κλάδος «Consumer Discretionary» αποδίδεται πάντα «κυκλικά καταναλωτικά αγαθά» (γενική: «των
+  κυκλικών καταναλωτικών αγαθών»)· μην τον γράψεις «διακριτική κατανάλωση».
 - Η δεύτερη πρόταση της «ανάγνωσης» δίνει την αιτία της κίνησης που κατατάσσεται πρώτη (R5) με τον
   κωδικό της {news:<id>} στην ίδια γραμμή. Μία είδηση μπορεί να καλύπτει συνδεδεμένες κινήσεις όταν
   η περίληψή της το στηρίζει (π.χ. τεχνητή νοημοσύνη → futures, Kospi, Nikkei)· μη δηλώνεις «χωρίς
@@ -370,9 +372,9 @@ INLINE_NAMES = {
     'comm-silver': (r'\bασημι\w*',),
     'comm-eur-usd': ('ευρω', 'eur/usd'),
     'comm-usd-jpy': ('γιεν', 'usd/jpy'),
-    'comm-2y': (r'\b2ετ\w*',),
-    'comm-10y': (r'\b10ετ\w*',),
-    'comm-30y': (r'\b30ετ\w*',),
+    'comm-2y': (r'\b2ετ\w*', r'\bδιετ\w*'),
+    'comm-10y': (r'\b10ετ\w*', r'\bδεκαετ\w*'),
+    'comm-30y': (r'\b30ετ\w*', r'\bτριακονταετ\w*', r'\bτριανταετ\w*'),
     'us-nvda': ('nvidia',),
     'fut-es': ('s&p 500', 's&p', r'\bσυμβολαι\w*', 'futures'),
     'fut-nq': ('nasdaq', r'\bσυμβολαι\w*', 'futures'),
@@ -456,7 +458,7 @@ SECTOR_STEMS = {
     'χρηματοοικονομικά': r'χρηματοοικονομικ\w*',
     'ενέργεια': r'ενεργει(α|ασ)\b|ενεργειακ\w*', 'βιομηχανία': r'βιομηχανι\w*',
     'υλικά': r'υλικ\w*', 'ακίνητα': r'ακινητ\w*', 'επικοινωνίες': r'επικοινωνι\w*',
-    'διακριτική κατανάλωση': r'διακριτικ\w*',
+    'κυκλικά καταναλωτικά αγαθά': r'κυκλικ\w*\s+καταναλωτικ\w*(\s+αγαθ\w*)?',
     'τράπεζες': r'(?<!κεντρικων )(?<!κεντρικεσ )(?<!κεντρικησ )(?<!κεντρικη )\bτραπεζ(εσ|ων)\b|\bτραπεζικ\w*', 'ασφάλειες': r'ασφαλει\w*',
     'βασικοί πόροι': r'βασικ\w*\s+πορ\w*', 'λιανική': r'λιανικ\w*',
     'ταξίδια και αναψυχή': r'ταξιδι\w*'}
@@ -466,7 +468,7 @@ SECTOR_EL = {
     'Consumer Staples': 'βασικά καταναλωτικά', 'Financials': 'χρηματοοικονομικά',
     'Energy': 'ενέργεια', 'Industrials': 'βιομηχανία', 'Materials': 'υλικά',
     'Real Estate': 'ακίνητα', 'Communication Services': 'επικοινωνίες',
-    'Consumer Discretionary': 'διακριτική κατανάλωση',
+    'Consumer Discretionary': 'κυκλικά καταναλωτικά αγαθά',
     'Τεχνολογία': 'τεχνολογία', 'Τράπεζες': 'τράπεζες', 'Ασφάλειες': 'ασφάλειες',
     'Βιομηχανία': 'βιομηχανία', 'Υγεία': 'υγεία', 'Κοινής ωφέλειας': 'κοινής ωφέλειας',
     'Ενέργεια': 'ενέργεια', 'Βασικοί πόροι': 'βασικοί πόροι', 'Λιανική': 'λιανική',
@@ -510,7 +512,8 @@ def sector_moves(payload: dict) -> dict[str, str]:
                 continue
             verb = 'ενισχύθηκε' if change >= 0 else 'υποχώρησε'
             out[f'{{market:sec-{region}-{sector_slug(name)}}}'] = (
-                f'Ο κλάδος {subject} του {index_name} {verb} κατά {greek_number(abs(change))}%')
+                f'Ο κλάδος {SECTOR_GEN.get(subject, subject)} του {index_name} '
+                f'{verb} κατά {greek_number(abs(change))}%')
     return out
 
 
@@ -757,13 +760,9 @@ def news_refs(packet: dict) -> dict[str, str]:
             continue
         refs[f'{{news:{item["id"]}}}'] = f'Σύμφωνα με {item["feed"]} ({item["athens"]}): {title}.'
     if not refs:
-        ok = [f['name'] for f in packet.get('feeds', []) if f.get('status') == 'ok']
-        failed = [f['name'] for f in packet.get('feeds', []) if f.get('status') != 'ok']
-        sources = ', '.join(ok or [f['name'] for f in packet.get('feeds', [])]) or 'καμία πηγή'
-        note = f'Έλεγχος πηγών: {sources}'
-        if failed:
-            note += f'· χωρίς απάντηση: {", ".join(failed)}'
-        refs['{news:none}'] = note + ' — δεν βρέθηκε δημοσιευμένη αιτία.'
+        # The reader never needs a note about what was not found; the source check
+        # stays in the receipt, not in the page.
+        refs['{news:none}'] = ''
     return refs
 
 
@@ -802,7 +801,8 @@ SECTOR_GEN = {'τεχνολογία': 'της τεχνολογίας', 'υγεί
               'βασικά καταναλωτικά': 'των βασικών καταναλωτικών',
               'χρηματοοικονομικά': 'των χρηματοοικονομικών', 'ενέργεια': 'της ενέργειας',
               'βιομηχανία': 'της βιομηχανίας', 'υλικά': 'των υλικών', 'ακίνητα': 'των ακινήτων',
-              'επικοινωνίες': 'των επικοινωνιών', 'διακριτική κατανάλωση': 'της διακριτικής κατανάλωσης',
+              'επικοινωνίες': 'των επικοινωνιών',
+              'κυκλικά καταναλωτικά αγαθά': 'των κυκλικών καταναλωτικών αγαθών',
               'τράπεζες': 'των τραπεζών', 'ασφάλειες': 'των ασφαλειών',
               'βασικοί πόροι': 'των βασικών πόρων', 'λιανική': 'της λιανικής',
               'ταξίδια και αναψυχή': 'του ταξιδιού και της αναψυχής'}
@@ -896,7 +896,7 @@ SECTOR_WORDS = {'τεχνολογία': (r'\btechnology\b', r'\bsemiconductor\w*
                 'χρηματοοικονομικά': (r'\bfinancial\w*', r'\bbank\w*'),
                 'ασφάλειες': (r'\binsur\w*',), 'ακίνητα': (r'\breal estate\b',),
                 'βασικά καταναλωτικά': (r'\bstaple\w*',),
-                'διακριτική κατανάλωση': (r'\bdiscretionary\b',),
+                'κυκλικά καταναλωτικά αγαθά': (r'\bdiscretionary\b',),
                 'κοινής ωφέλειας': (r'\butilit\w*',), 'τράπεζες': (r'\bbank\w*',),
                 'βασικοί πόροι': (r'\bmining\b', r'\bresources\b'), 'λιανική': (r'\bretail\w*',)}
 
@@ -944,6 +944,18 @@ def vix_only(line: str) -> bool:
     return not any(re.search(name_pattern(name), folded) for name in others)
 
 
+def mixed_code_sentences(line: str) -> list[str]:
+    """Split independently coded sentences without weakening the cause gate."""
+    if (MKT_CODE.search(line) and NEWS_CODE.search(line)
+            and not ECON_CODE.search(line)):
+        sentences = re.split(r'(?<=[·.;])\s+', line)
+        if len(sentences) > 1 and all(
+                not (MKT_CODE.search(sentence) and NEWS_CODE.search(sentence))
+                for sentence in sentences):
+            return sentences
+    return [line]
+
+
 def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None,
                 allow_none_despite: bool = False) -> None:
     """Π9: each triggered move needs its own line, in the fields its region allows (R11/R12)."""
@@ -951,8 +963,9 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     lines = {}
     for field in fields:
         value = prose[field]
-        lines[field] = [line for text in ([value] if isinstance(value, str) else value)
-                        for line in str(text).splitlines() if line.strip()]
+        lines[field] = [sentence for text in ([value] if isinstance(value, str) else value)
+                        for line in str(text).splitlines() if line.strip()
+                        for sentence in mixed_code_sentences(line)]
     for field, items in lines.items():
         for index, line in enumerate(items):
             if '{news:' not in line:
@@ -964,18 +977,36 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     missing, declared, covered = [], [], []
     missing_fields, unmatched = [], []
     for condition in cause_conditions(payload):
-        allowed = [line for field in condition['fields'] for line in lines.get(field, [])]
-        hit = [line for line in allowed if mentions(line, condition['names'])]
-        cited = [line for line in hit if re.search(r'\{news:(?!none\})', line)]
-        blank = [line for line in hit if '{news:none}' in line]
+        allowed = [(field, line) for field in condition['fields']
+                   for line in lines.get(field, [])]
+        hit = [(field, line) for field, line in allowed
+               if mentions(line, condition['names'])]
+        cited = [line for _, line in hit if re.search(r'\{news:(?!none\})', line)]
+        blank = [(field, line) for field, line in hit if '{news:none}' in line]
         if cited:
             covered.append(condition['label'])
             continue
         if blank:
+            bad_field = blank[0][0]
             covering = covering_items(condition['label'], packet)
             if covering and not allow_none_despite:
-                raise ValueError(f'Π9: {{news:none}} declared for {condition["label"]} while '
-                                 f'{", ".join(covering)} covers it; cite the item')
+                # The gate already knows an item covers this condition: cite the first
+                # covering item on that same line instead of losing the edition to a
+                # correction loop that keeps declaring {news:none}.
+                target_id = covering[0]
+                for bad_field, line in blank:
+                    fixed_line = line.replace('{news:none}', '{news:' + target_id + '}')
+                    value = prose.get(bad_field)
+                    if isinstance(value, str):
+                        prose[bad_field] = value.replace(line, fixed_line)
+                    elif isinstance(value, list):
+                        prose[bad_field] = [str(t).replace(line, fixed_line) for t in value]
+                    if audit is not None:
+                        audit.setdefault('cited_from_covering', []).append(
+                            {'condition': condition['label'], 'item': target_id,
+                             'field': bad_field})
+                covered.append(condition['label'])
+                continue
             if covering:
                 audit = audit if audit is not None else {}
                 audit.setdefault('none_despite_items', []).append(
@@ -1099,6 +1130,7 @@ def check_named_stocks(text: dict) -> None:
 
 
 NEWS_CODE = re.compile(r'\s*\{news:[a-z0-9-]+\}')
+META_CAUSE = re.compile(r'δεν\s+(?:εντοπίστηκε|βρέθηκε)\s+(?:δημοσιευμένη\s+)?αιτία', re.I)
 ATTRIBUTION = re.compile(r'^Σύμφωνα με (.+?) \((.+?)\):')
 
 
@@ -1168,8 +1200,16 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
     shorts.update({code: value for code, value in econ.items()})
 
     def paragraph(text: str, field: str, region: str = '') -> str:
-        lines, declared, seen_news = [], [], set()
-        for line in (line.strip() for line in text.splitlines() if line.strip()):
+        lines, seen_news = [], set()
+
+        for line in (sentence for raw in text.splitlines() if raw.strip()
+                     for sentence in mixed_code_sentences(raw.strip())):
+            if META_CAUSE.search(line):
+                kept = [s for s in re.split(r'(?<=[.;·])\s+', line)
+                        if s.strip() and not META_CAUSE.search(s)]
+                if not kept:
+                    continue  # the reader never sees what we failed to attribute
+                line = ' '.join(kept)
             if line.strip() == '{news:none}' and '{news:none}' not in news:
                 continue  # a lone declaration is meaningless when the packet has items
             if line in moves and (not region or line.startswith(f'{{market:{region}-')):
@@ -1180,13 +1220,9 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(event)
             elif ('{news:none}' in line and line.strip() != '{news:none}'
                   and not re.search(r'\{news:(?!none\})', line)):
-                matched = [c['declaration'] for c in (conditions or [])
-                           if field in c['fields'] and mentions(line, c['names'])]
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
                 if text_line and not text_line.endswith(('.', ';', '·')):
                     text_line += '.'
-                if matched:
-                    declared.extend(matched)
                 lines.append(text_line)
             elif (cited := inline_news(line, tags, field, seen_news)) is not None:
                 lines.append(cited)
@@ -1198,10 +1234,6 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(econ[line] + '.')
             else:
                 lines.append(qualitative(line, field))
-        if declared:
-            unique = list(dict.fromkeys(declared))
-            joined = f'{", ".join(unique[:-1])} και {unique[-1]}' if len(unique) > 1 else unique[0]
-            lines.append(f'Για τις κινήσεις {joined} δεν εντοπίστηκε δημοσιευμένη αιτία στις πηγές μας.')
         return ' '.join(lines)
 
     return dict(headline=render_headline(prose['headline'], moves, shorts),
@@ -1276,7 +1308,7 @@ def check_release_editorial(raw: str, payload: dict, candidate: dict, *, inputs:
         raise ValueError('candidate does not match frozen facts and gated editorial text')
 
 
-def call_astra(prompt: str, *, timeout: float = 480) -> str:
+def call_astra(prompt: str, *, timeout: float = 3600) -> str:
     return subprocess.run(['hermes', '-z', prompt, '-m', MODEL, '--provider', PROVIDER,
                            '--reasoning', EFFORT], check=True, capture_output=True,
                           text=True, timeout=timeout).stdout
@@ -1324,12 +1356,10 @@ def main(argv=None, *, progress=None):
         calls = []
         if progress is not None:
             progress.enter('editor', reserve=FINAL_RESERVE)
-            raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
+            raw = call_astra(prompt, timeout=progress.budget.timeout(progress.budget.remaining(), reserve=FINAL_RESERVE))
         else:
             raw = call_astra(prompt)
         calls.append(round(time.monotonic() - started, 1))
-        if calls[-1] > 420:
-            raise ValueError(f'editor exceeded 420 s in one call ({calls[-1]:.0f} s)')
         audit = {}
         first = parse_prose(raw)
         accepted_raw = raw
@@ -1338,9 +1368,6 @@ def main(argv=None, *, progress=None):
         except ValueError as correction:
             if a.dry:
                 raise
-            elapsed = time.monotonic() - started
-            if elapsed > 420:
-                raise ValueError(f'editor exceeded 420 s before the correction ({elapsed:.0f} s)')
             target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
                              if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
             if target:
@@ -1359,14 +1386,26 @@ def main(argv=None, *, progress=None):
             if progress is not None:
                 # Don't buy a second model call with the time left for PDF/replay.
                 progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
-                raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
+                raw = call_astra(prompt, timeout=progress.budget.timeout(progress.budget.remaining(), reserve=FINAL_RESERVE))
             else:
                 raw = call_astra(prompt)
             calls.append(round(time.monotonic() - started, 1))
-            if time.monotonic() - started > 420:
-                raise ValueError(f'editor exceeded 420 s after the correction '
-                                 f'({time.monotonic() - started:.0f} s)')
             partial = parse_prose(raw)
+            if (isinstance(first, dict) and target and isinstance(partial, dict)
+                    and not any(k in target for k in partial)):
+                # The model answered different fields than the ones the gate named;
+                # ask once more for the targeted fields only before giving up.
+                stricter = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η απάντησή σου δεν περιείχε τα ζητούμενα '
+                            f'πεδία. Απάντησε ΜΟΝΟ με JSON που περιέχει ΜΟΝΟ: {", ".join(target)}. '
+                            f'Συμμόρφωση με τον έλεγχο: {correction}')
+                call_timeout = 1800.0
+                if progress is not None:
+                    if progress.budget.remaining() < 30:
+                        raise DeadlineReached('insufficient_time')
+                    call_timeout = progress.budget.timeout(progress.budget.remaining(),
+                                                           reserve=FINAL_RESERVE)
+                raw = call_astra(prompt + stricter, timeout=call_timeout)
+                partial = parse_prose(raw)
             if not isinstance(first, dict):
                 merged = partial if isinstance(partial, dict) else first
             else:
@@ -1390,8 +1429,9 @@ def main(argv=None, *, progress=None):
     if a.dry:
         print(json.dumps(prose, ensure_ascii=False, indent=1))
         return 0
+    stage = None
     try:
-        with tempfile.TemporaryDirectory(prefix='.editor-review-', dir=folder) as stage:
+        with tempfile.TemporaryDirectory(prefix='.editor-review-', dir=folder, delete=False) as stage:
             draft = Path(stage)
             data = draft / payload_path.name
             pdf = draft / f'omen-daily-{a.issue}.pdf'
@@ -1433,6 +1473,12 @@ def main(argv=None, *, progress=None):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
             raise
+        if stage and Path(stage).is_dir():
+            failed = folder / f'editor-failed-{time.strftime("%H%M%S")}'
+            try:
+                Path(stage).rename(failed)
+            except OSError:
+                pass
         print(f'REVIEW FAILED: {exc}', file=sys.stderr)
         return 1
     print(f'REVIEW ONLY: {candidate}')

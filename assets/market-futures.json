@@ -5,8 +5,8 @@
       "last_trade": "2027-01-29"
     },
     "CL": {
-      "symbol": "CLF27.NYM",
-      "last_trade": "2026-12-21"
+      "symbol": "CLG27.NYM",
+      "last_trade": "2027-01-20"
     },
     "GC": {
       "symbol": "GCG27.CMX",
@@ -17,16 +17,16 @@
       "last_trade": "2027-03-29"
     },
     "ES": {
-      "symbol": "ESZ26.CME",
-      "last_trade": "2026-12-18"
+      "symbol": "ESH27.CME",
+      "last_trade": "2027-03-19"
     },
     "NQ": {
-      "symbol": "NQZ26.CME",
-      "last_trade": "2026-12-18"
+      "symbol": "NQH27.CME",
+      "last_trade": "2027-03-19"
     },
     "YM": {
-      "symbol": "YMZ26.CBT",
-      "last_trade": "2026-12-18"
+      "symbol": "YMH27.CBT",
+      "last_trade": "2027-03-19"
     }
   },
   "expiry_sources": {
