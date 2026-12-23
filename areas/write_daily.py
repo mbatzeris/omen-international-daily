@@ -1378,14 +1378,22 @@ def main(argv=None, *, progress=None):
             for round_no in range(3):
                 target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
                                  if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
+                measurement_error = 'standalone reference' in str(correction)
+                if measurement_error:
+                    # One field at a time would mean a correction call per paragraph:
+                    # ask for all prose fields to be rewritten without any measurement.
+                    target = sorted({*TEXT_FIELDS, 'us_paras'})
                 if target:
                     keep = (satisfied_cause_lines(merged, payload)
                             if isinstance(merged, dict) else [])
                     keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της '
                                  'προηγούμενης απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
+                    rule = (' Όλα τα κείμενα πρέπει να είναι ΧΩΡΙΣ ψηφία, ποσοστά ή % '
+                            '(ούτε «τοις εκατό»)· οι αριθμοί μπαίνουν μόνο μέσω κωδικών '
+                            '{market:…}.') if measurement_error else ''
                     fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
-                           f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
-                           'Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
+                           f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}.' + rule +
+                           ' Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
                            '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
                 else:
                     fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
