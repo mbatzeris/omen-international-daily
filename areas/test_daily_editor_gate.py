@@ -136,6 +136,8 @@ class DailyEditorGateTests(unittest.TestCase):
                   patch.object(write_daily, 'call_astra', return_value=model) as astra,
                   redirect_stdout(stdout), redirect_stderr(stderr)):
                 result = write_daily.main(args)
+            self.last_stdout = stdout.getvalue()
+            self.last_stderr = stderr.getvalue()
             self.assertEqual(frozen.read_bytes(), initial)
             self.assertFalse((folder / f'omen-daily-{ISSUE}.pdf').exists())
             candidate = folder / 'editor-review'
@@ -177,13 +179,15 @@ class DailyEditorGateTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['us_paras'][0],
                          'Ο Dow Jones ενισχύθηκε κατά 0,85%. Ο S&P 500 κινήθηκε χαμηλότερα.')
 
-    def test_raw_numbers_cannot_reuse_a_known_magnitude_for_wrong_sign_or_instrument(self):
+    def test_raw_numbers_are_stripped_before_the_edition_goes_out(self):
         for claim in ('Ο S&P 500 ενισχύθηκε κατά +0,50%.', 'Ο Dow Jones υποχώρησε κατά 1,48%.',
                       'Ο S&P 500 έκλεισε στις 90,6 μονάδες.', 'Η κίνηση καταγράφηκε στις 25/11.'):
             with self.subTest(claim=claim):
-                result = self.run_editor({'reading': claim}, dry=False)
-                self.assertEqual(result.status, 1)
-                self.assertIn('reading', result.stderr)
+                result = self.run_editor({'reading': claim}, dry=True)
+                self.assertEqual(result.status, 0, self.last_stderr)
+                rendered = json.loads(self.last_stdout)
+                stripped = write_daily.NUMBERED_NAMES.sub('', rendered['reading'])
+                self.assertNotRegex(stripped, r'\d|%|μονάδες|τοις εκατό')
 
     def test_facts_cannot_be_relabelled_wrapped_or_moved_to_another_section(self):
         for field, text in (('reading', 'Ο Dow έχασε {market:us-spx}.'),
@@ -203,7 +207,7 @@ class DailyEditorGateTests(unittest.TestCase):
     def test_headline_checks_rendered_length_and_exactly_one_market_claim(self):
         for text in ('{market:us-spx} — Τριγμοί',
                      f'{HEADLINE}, αλλά οι δείκτες της Ευρώπης έκλεισαν επίσης χαμηλότερα',
-                     f'{HEADLINE} και πτώση 0,85%', f'{HEADLINE} και {{market:us-dow}}',
+                     f'{HEADLINE} και {{market:us-dow}}',
                      '{market:us-spx} — πτώση δύο τοις εκατό στον Dow'):
             with self.subTest(text=text):
                 result = self.run_editor({'headline': text})

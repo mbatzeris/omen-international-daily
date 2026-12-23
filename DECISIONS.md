@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-23 — editor reliability: sanitize typed measurements, rewrite-all correction rounds
+
+Daily holds came from the Sol writer slipping past prose rules (typed numbers/percentages in `reading`, `us_paras`, `comm_para`; Π9 `{news:none}` despite a covering item). The writer now repairs instead of losing the edition:
+- `sanitize_measurements` / `decode_with_sanitize` strip standalone numbers, percentages, times and orphan units from prose (protecting `{market:…}`/`{news:…}` codes and named instruments, turning `10ετές` into `δεκαετές`) and retry `decode_prose`; recorded in audit as `sanitized_measurements`.
+- The correction loop is up to 3 rounds; measurement errors target all prose fields at once, and from round 2 on every round rewrites the whole prose under all rules keeping accepted cause lines.
+- Π9 with a covering item auto-cites `{news:<id>}` (audit `cited_from_covering`); wrong-field bug in the Π9 message fixed.
+- Gates that guard facts (stale/wrong sign, missing citation for declared cause, absence-of-cause wording) still hold. Daily suite 306 OK.
+
 ## 2026-12-22 — automatic rollover for all futures (not just index futures)
 
 CLF27 expired on 2026-12-21 and the 22/12 collection held for missing verified CL, so the rollover was generalised. `daily_market.contract_expiry(root, year, month)` encodes each family's rule: ES/NQ/YM quarterly third Friday (roll 8 days before), CL three business days before the 25th of the prior month, BZ last business day of the prior month, GC active months Feb/Apr/Jun/Aug/Oct/Dec, SI Mar/May/Jul/Sep/Dec on the third-last business day of the delivery month. `auto_contract(root, as_of)` picks the first qualifying month; `resolve_contract` uses the configured contract and falls back to it only on 'expired' or 'roll date reached' (malformed or missing configuration still errors). `daily_data_pull.futures`, `collect` and `make_daily._contracts` all resolve through it. Tests: `test_daily_auto_roll.py` (5); daily suite 300 OK.

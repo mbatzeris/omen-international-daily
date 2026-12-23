@@ -710,6 +710,79 @@ def facts_from(payload: dict, moves: dict[str, str]) -> str:
     return '\n'.join(lines)
 
 
+MEASURE_TOKEN = re.compile(
+    r'(?<![\w.,])(?:[−+\-]?\d+(?:[.,]\d+)?\s*(?:%|‰|τοις εκατό|ποσοστιαίες μονάδες|'
+    r'μονάδες βάσης)|[−+\-]?\d{1,2}[:.]\d{2}|[−+\-]?\d+(?:[.,]\d+)?)(?![\w])',
+    re.IGNORECASE)
+GREEK_DURATION = {'1': 'ετήσιο', '2': 'διετές', '3': 'τριετές', '5': 'πενταετές',
+                  '7': 'επταετές', '10': 'δεκαετές', '20': 'εικοσαετές', '30': 'τριανταετές'}
+
+
+def sanitize_measurements(text):
+    """Remove typed measurements from prose; numbers belong to {market:…} codes.
+
+    Only standalone numeric tokens/percentages/times are dropped (protected
+    instrument names and citation codes are untouched); digits glued to Greek
+    maturity words become words.
+    """
+    if not isinstance(text, str):
+        return text
+    holders = {}
+
+    def hold(match):
+        key = chr(0xE000 + len(holders))
+        holders[key] = match.group(0)
+        return key
+
+    masked = re.sub(r'\{[a-z]+:[^}]+\}', hold, text)
+    masked = NUMBERED_NAMES.sub(hold, masked)
+    masked = re.sub(r'\b(\d+)ετ(?:ές|ών|ή|εις)?\b',
+                    lambda m: GREEK_DURATION.get(m.group(1), m.group(0)), masked)
+    cleaned = MEASURE_TOKEN.sub('', masked)
+    cleaned = re.sub(r'\b(?:μονάδες|μονάδων|ευρώ|δολάρια)\b', '', cleaned)
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    # Drop dangling connectors left behind by the removed measurement.
+    cleaned = re.sub(r'\s+\b(?:κατά|περίπου|άνω|κάτω|στις|στο|στα|κοντά στα|γύρω στα|'
+                     r'πάνω από|κάτω από|τοις)\b\s*$', '', cleaned)
+    cleaned = re.sub(r'\b(?:κατά|περίπου|άνω|κάτω|στις|κοντά στα|γύρω στα|πάνω από|'
+                     r'κάτω από)\s+(?=[,.;·])', '', cleaned)
+    cleaned = re.sub(r' ([,.;·:])', r'\1', cleaned)
+    cleaned = cleaned.replace(' ,', ',').replace(' .', '.').strip()
+    cleaned = re.sub(r'\s*/\s*(?=[.,;]|$)', '', cleaned).strip()
+    for key, value in holders.items():
+        cleaned = cleaned.replace(key, value)
+    return cleaned
+
+
+def sanitize_prose_dict(prose_input):
+    if not isinstance(prose_input, dict):
+        return prose_input
+    repaired = {}
+    for key, value in prose_input.items():
+        if isinstance(value, str):
+            repaired[key] = sanitize_measurements(value)
+        elif isinstance(value, list):
+            repaired[key] = [sanitize_measurements(v) if isinstance(v, str) else v
+                             for v in value]
+        else:
+            repaired[key] = value
+    return repaired
+
+
+def decode_with_sanitize(prose_input, moves, event, payload, news, packet, audit):
+    """decode_prose, repairing measurement slips instead of losing the draft."""
+    try:
+        return decode_prose(prose_input, moves, event, payload, news, packet, audit)
+    except ValueError as err:
+        if 'standalone reference' not in str(err) or not isinstance(prose_input, dict):
+            raise
+        repaired = sanitize_prose_dict(prose_input)
+        decoded = decode_prose(repaired, moves, event, payload, news, packet, audit)
+        if audit is not None:
+            audit.setdefault('sanitized_measurements', []).append(str(err))
+        return decoded
+
+
 def qualitative(text: str, field: str) -> str:
     """Guard the free text, not the full clauses emitted by the renderer."""
     text = ' '.join(text.split())
@@ -1364,7 +1437,10 @@ def main(argv=None, *, progress=None):
         first = parse_prose(raw)
         accepted_raw = raw
         try:
-            prose = decode_prose(first, moves, event, payload, news, packet, audit)
+            prose = decode_with_sanitize(first, moves, event, payload, news, packet, audit)
+            if audit.get('sanitized_measurements'):
+                first = sanitize_prose_dict(first)
+                accepted_raw = json.dumps(first, ensure_ascii=False)
         except ValueError as initial_error:
             if a.dry:
                 raise
@@ -1379,9 +1455,9 @@ def main(argv=None, *, progress=None):
                 target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
                                  if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
                 measurement_error = 'standalone reference' in str(correction)
-                if measurement_error:
-                    # One field at a time would mean a correction call per paragraph:
-                    # ask for all prose fields to be rewritten without any measurement.
+                if measurement_error or round_no >= 1:
+                    # One field at a time means a correction call per paragraph: from
+                    # the second round on, rewrite the whole prose under every rule.
                     target = sorted({*TEXT_FIELDS, 'us_paras'})
                 if target:
                     keep = (satisfied_cause_lines(merged, payload)
@@ -1390,7 +1466,9 @@ def main(argv=None, *, progress=None):
                                  'προηγούμενης απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
                     rule = (' Όλα τα κείμενα πρέπει να είναι ΧΩΡΙΣ ψηφία, ποσοστά ή % '
                             '(ούτε «τοις εκατό»)· οι αριθμοί μπαίνουν μόνο μέσω κωδικών '
-                            '{market:…}.') if measurement_error else ''
+                            '{market:…}.') if measurement_error else (
+                        ' Τήρησε όλους τους κανόνες: χωρίς ψηφία ή ποσοστά, χωρίς απόδοση '
+                        'αιτίας χωρίς κωδικό {news:…}, και οι γραμμές αιτίας μένουν όπως είναι.')
                     fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
                            f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}.' + rule +
                            ' Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
@@ -1431,7 +1509,15 @@ def main(argv=None, *, progress=None):
                 elif isinstance(partial, dict):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
                 try:
-                    prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+                    try:
+                        prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+                    except ValueError as probe:
+                        if 'standalone reference' not in str(probe):
+                            raise
+                        prose = decode_with_sanitize(merged, moves, event, payload,
+                                                     news, packet, audit)
+                        accepted_raw = json.dumps(merged, ensure_ascii=False)
+                        break
                     accepted_raw = json.dumps(merged, ensure_ascii=False)
                     break
                 except ValueError as nxt:
