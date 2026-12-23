@@ -144,7 +144,7 @@ def collect(issue: str, out_dir: Path, hours: int = 30, until_now: bool = False)
     ok = [f for f in feeds if f['status'] == 'ok']
     packet = {'schema': 1, 'issue': day.isoformat(), 'fetched_at': fetched_at.isoformat(),
               'window': {'start': window_start.isoformat(), 'hours': round(span_hours, 1),
-                         'end': fetched_at.isoformat()},
+                         'end': window_end.isoformat()},
               'feeds': feeds, 'items': kept,
               'status': 'ok' if ok and len(ok) == len(feeds) else ('partial' if ok else 'failed')}
     target = out_dir / 'news.json'

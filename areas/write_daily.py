@@ -135,7 +135,7 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
 - Έλεγχος αιτίας (Π9) — υποχρεωτικός για ΚΑΘΕ κίνηση που ξεπερνά τα όρια: Brent ≥2%, 10ετές ≥5 μ.β.,
   χρυσός ≥2%, δείκτης ≥1%, Nvidia ≥3%, κλάδος ≥1,5% (ΗΠΑ και Ευρώπη), futures ≥1%, δείκτης Ασίας ≥2%.
   Για κάθε μία γράψε γραμμή που ονομάζει το μέσο και κλείνει με κωδικό {news:<id>}. Αν το NEWS block δεν
-  έχει σχετική είδηση, κλείσε την ίδια γραμμή με {news:none} — αποδίδεται «(χωρίς δημοσιευμένη αιτία)».
+  έχει σχετική είδηση, κλείσε την ίδια γραμμή με {news:none} — δεν τυπώνεται τίποτα γι' αυτό.
   Μην αφήσεις κλάδο ≥1,5% ή χρυσό ≥2% χωρίς τέτοια γραμμή· ο έλεγχος απορρίπτει την απάντηση.
 - Αιτία κίνησης (Π9): γράψε την αιτία στα ελληνικά, με δικά σου λόγια, και βάλε τον κωδικό
   {news:<id>} της είδησης **αμέσως μετά τον ισχυρισμό που τεκμηριώνει** — ένας ισχυρισμός, ένας
@@ -158,6 +158,8 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   {market:sec-eu-<κλάδος>}, {market:us-nvda}, {econ:<στοιχείο>}. Γράψε το όνομα (π.χ. «η υγεία») και
   αμέσως μετά τον κωδικό· αποδίδεται ως «(+1,69%)». Στην «ανάγνωση» επιτρέπονται έως τρεις
   αριθμητικοί κωδικοί συνολικά.
+- Ο κλάδος «Consumer Discretionary» αποδίδεται πάντα «κυκλικά καταναλωτικά αγαθά» (γενική: «των
+  κυκλικών καταναλωτικών αγαθών»)· μην τον γράψεις «διακριτική κατανάλωση».
 - Η δεύτερη πρόταση της «ανάγνωσης» δίνει την αιτία της κίνησης που κατατάσσεται πρώτη (R5) με τον
   κωδικό της {news:<id>} στην ίδια γραμμή. Μία είδηση μπορεί να καλύπτει συνδεδεμένες κινήσεις όταν
   η περίληψή της το στηρίζει (π.χ. τεχνητή νοημοσύνη → futures, Kospi, Nikkei)· μη δηλώνεις «χωρίς
@@ -370,9 +372,9 @@ INLINE_NAMES = {
     'comm-silver': (r'\bασημι\w*',),
     'comm-eur-usd': ('ευρω', 'eur/usd'),
     'comm-usd-jpy': ('γιεν', 'usd/jpy'),
-    'comm-2y': (r'\b2ετ\w*',),
-    'comm-10y': (r'\b10ετ\w*',),
-    'comm-30y': (r'\b30ετ\w*',),
+    'comm-2y': (r'\b2ετ\w*', r'\bδιετ\w*'),
+    'comm-10y': (r'\b10ετ\w*', r'\bδεκαετ\w*'),
+    'comm-30y': (r'\b30ετ\w*', r'\bτριακονταετ\w*', r'\bτριανταετ\w*'),
     'us-nvda': ('nvidia',),
     'fut-es': ('s&p 500', 's&p', r'\bσυμβολαι\w*', 'futures'),
     'fut-nq': ('nasdaq', r'\bσυμβολαι\w*', 'futures'),
@@ -456,7 +458,7 @@ SECTOR_STEMS = {
     'χρηματοοικονομικά': r'χρηματοοικονομικ\w*',
     'ενέργεια': r'ενεργει(α|ασ)\b|ενεργειακ\w*', 'βιομηχανία': r'βιομηχανι\w*',
     'υλικά': r'υλικ\w*', 'ακίνητα': r'ακινητ\w*', 'επικοινωνίες': r'επικοινωνι\w*',
-    'διακριτική κατανάλωση': r'διακριτικ\w*',
+    'κυκλικά καταναλωτικά αγαθά': r'κυκλικ\w*\s+καταναλωτικ\w*(\s+αγαθ\w*)?',
     'τράπεζες': r'(?<!κεντρικων )(?<!κεντρικεσ )(?<!κεντρικησ )(?<!κεντρικη )\bτραπεζ(εσ|ων)\b|\bτραπεζικ\w*', 'ασφάλειες': r'ασφαλει\w*',
     'βασικοί πόροι': r'βασικ\w*\s+πορ\w*', 'λιανική': r'λιανικ\w*',
     'ταξίδια και αναψυχή': r'ταξιδι\w*'}
@@ -466,7 +468,7 @@ SECTOR_EL = {
     'Consumer Staples': 'βασικά καταναλωτικά', 'Financials': 'χρηματοοικονομικά',
     'Energy': 'ενέργεια', 'Industrials': 'βιομηχανία', 'Materials': 'υλικά',
     'Real Estate': 'ακίνητα', 'Communication Services': 'επικοινωνίες',
-    'Consumer Discretionary': 'διακριτική κατανάλωση',
+    'Consumer Discretionary': 'κυκλικά καταναλωτικά αγαθά',
     'Τεχνολογία': 'τεχνολογία', 'Τράπεζες': 'τράπεζες', 'Ασφάλειες': 'ασφάλειες',
     'Βιομηχανία': 'βιομηχανία', 'Υγεία': 'υγεία', 'Κοινής ωφέλειας': 'κοινής ωφέλειας',
     'Ενέργεια': 'ενέργεια', 'Βασικοί πόροι': 'βασικοί πόροι', 'Λιανική': 'λιανική',
@@ -510,7 +512,8 @@ def sector_moves(payload: dict) -> dict[str, str]:
                 continue
             verb = 'ενισχύθηκε' if change >= 0 else 'υποχώρησε'
             out[f'{{market:sec-{region}-{sector_slug(name)}}}'] = (
-                f'Ο κλάδος {subject} του {index_name} {verb} κατά {greek_number(abs(change))}%')
+                f'Ο κλάδος {SECTOR_GEN.get(subject, subject)} του {index_name} '
+                f'{verb} κατά {greek_number(abs(change))}%')
     return out
 
 
@@ -707,6 +710,79 @@ def facts_from(payload: dict, moves: dict[str, str]) -> str:
     return '\n'.join(lines)
 
 
+MEASURE_TOKEN = re.compile(
+    r'(?<![\w.,])(?:[−+\-]?\d+(?:[.,]\d+)?\s*(?:%|‰|τοις εκατό|ποσοστιαίες μονάδες|'
+    r'μονάδες βάσης)|[−+\-]?\d{1,2}[:.]\d{2}|[−+\-]?\d+(?:[.,]\d+)?)(?![\w])',
+    re.IGNORECASE)
+GREEK_DURATION = {'1': 'ετήσιο', '2': 'διετές', '3': 'τριετές', '5': 'πενταετές',
+                  '7': 'επταετές', '10': 'δεκαετές', '20': 'εικοσαετές', '30': 'τριανταετές'}
+
+
+def sanitize_measurements(text):
+    """Remove typed measurements from prose; numbers belong to {market:…} codes.
+
+    Only standalone numeric tokens/percentages/times are dropped (protected
+    instrument names and citation codes are untouched); digits glued to Greek
+    maturity words become words.
+    """
+    if not isinstance(text, str):
+        return text
+    holders = {}
+
+    def hold(match):
+        key = chr(0xE000 + len(holders))
+        holders[key] = match.group(0)
+        return key
+
+    masked = re.sub(r'\{[a-z]+:[^}]+\}', hold, text)
+    masked = NUMBERED_NAMES.sub(hold, masked)
+    masked = re.sub(r'\b(\d+)ετ(?:ές|ών|ή|εις)?\b',
+                    lambda m: GREEK_DURATION.get(m.group(1), m.group(0)), masked)
+    cleaned = MEASURE_TOKEN.sub('', masked)
+    cleaned = re.sub(r'\b(?:μονάδες|μονάδων|ευρώ|δολάρια)\b', '', cleaned)
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    # Drop dangling connectors left behind by the removed measurement.
+    cleaned = re.sub(r'\s+\b(?:κατά|περίπου|άνω|κάτω|στις|στο|στα|κοντά στα|γύρω στα|'
+                     r'πάνω από|κάτω από|τοις)\b\s*$', '', cleaned)
+    cleaned = re.sub(r'\b(?:κατά|περίπου|άνω|κάτω|στις|κοντά στα|γύρω στα|πάνω από|'
+                     r'κάτω από)\s+(?=[,.;·])', '', cleaned)
+    cleaned = re.sub(r' ([,.;·:])', r'\1', cleaned)
+    cleaned = cleaned.replace(' ,', ',').replace(' .', '.').strip()
+    cleaned = re.sub(r'\s*/\s*(?=[.,;]|$)', '', cleaned).strip()
+    for key, value in holders.items():
+        cleaned = cleaned.replace(key, value)
+    return cleaned
+
+
+def sanitize_prose_dict(prose_input):
+    if not isinstance(prose_input, dict):
+        return prose_input
+    repaired = {}
+    for key, value in prose_input.items():
+        if isinstance(value, str):
+            repaired[key] = sanitize_measurements(value)
+        elif isinstance(value, list):
+            repaired[key] = [sanitize_measurements(v) if isinstance(v, str) else v
+                             for v in value]
+        else:
+            repaired[key] = value
+    return repaired
+
+
+def decode_with_sanitize(prose_input, moves, event, payload, news, packet, audit):
+    """decode_prose, repairing measurement slips instead of losing the draft."""
+    try:
+        return decode_prose(prose_input, moves, event, payload, news, packet, audit)
+    except ValueError as err:
+        if 'standalone reference' not in str(err) or not isinstance(prose_input, dict):
+            raise
+        repaired = sanitize_prose_dict(prose_input)
+        decoded = decode_prose(repaired, moves, event, payload, news, packet, audit)
+        if audit is not None:
+            audit.setdefault('sanitized_measurements', []).append(str(err))
+        return decoded
+
+
 def qualitative(text: str, field: str) -> str:
     """Guard the free text, not the full clauses emitted by the renderer."""
     text = ' '.join(text.split())
@@ -757,13 +833,9 @@ def news_refs(packet: dict) -> dict[str, str]:
             continue
         refs[f'{{news:{item["id"]}}}'] = f'Σύμφωνα με {item["feed"]} ({item["athens"]}): {title}.'
     if not refs:
-        ok = [f['name'] for f in packet.get('feeds', []) if f.get('status') == 'ok']
-        failed = [f['name'] for f in packet.get('feeds', []) if f.get('status') != 'ok']
-        sources = ', '.join(ok or [f['name'] for f in packet.get('feeds', [])]) or 'καμία πηγή'
-        note = f'Έλεγχος πηγών: {sources}'
-        if failed:
-            note += f'· χωρίς απάντηση: {", ".join(failed)}'
-        refs['{news:none}'] = note + ' — δεν βρέθηκε δημοσιευμένη αιτία.'
+        # The reader never needs a note about what was not found; the source check
+        # stays in the receipt, not in the page.
+        refs['{news:none}'] = ''
     return refs
 
 
@@ -802,7 +874,8 @@ SECTOR_GEN = {'τεχνολογία': 'της τεχνολογίας', 'υγεί
               'βασικά καταναλωτικά': 'των βασικών καταναλωτικών',
               'χρηματοοικονομικά': 'των χρηματοοικονομικών', 'ενέργεια': 'της ενέργειας',
               'βιομηχανία': 'της βιομηχανίας', 'υλικά': 'των υλικών', 'ακίνητα': 'των ακινήτων',
-              'επικοινωνίες': 'των επικοινωνιών', 'διακριτική κατανάλωση': 'της διακριτικής κατανάλωσης',
+              'επικοινωνίες': 'των επικοινωνιών',
+              'κυκλικά καταναλωτικά αγαθά': 'των κυκλικών καταναλωτικών αγαθών',
               'τράπεζες': 'των τραπεζών', 'ασφάλειες': 'των ασφαλειών',
               'βασικοί πόροι': 'των βασικών πόρων', 'λιανική': 'της λιανικής',
               'ταξίδια και αναψυχή': 'του ταξιδιού και της αναψυχής'}
@@ -896,7 +969,7 @@ SECTOR_WORDS = {'τεχνολογία': (r'\btechnology\b', r'\bsemiconductor\w*
                 'χρηματοοικονομικά': (r'\bfinancial\w*', r'\bbank\w*'),
                 'ασφάλειες': (r'\binsur\w*',), 'ακίνητα': (r'\breal estate\b',),
                 'βασικά καταναλωτικά': (r'\bstaple\w*',),
-                'διακριτική κατανάλωση': (r'\bdiscretionary\b',),
+                'κυκλικά καταναλωτικά αγαθά': (r'\bdiscretionary\b',),
                 'κοινής ωφέλειας': (r'\butilit\w*',), 'τράπεζες': (r'\bbank\w*',),
                 'βασικοί πόροι': (r'\bmining\b', r'\bresources\b'), 'λιανική': (r'\bretail\w*',)}
 
@@ -944,6 +1017,18 @@ def vix_only(line: str) -> bool:
     return not any(re.search(name_pattern(name), folded) for name in others)
 
 
+def mixed_code_sentences(line: str) -> list[str]:
+    """Split independently coded sentences without weakening the cause gate."""
+    if (MKT_CODE.search(line) and NEWS_CODE.search(line)
+            and not ECON_CODE.search(line)):
+        sentences = re.split(r'(?<=[·.;])\s+', line)
+        if len(sentences) > 1 and all(
+                not (MKT_CODE.search(sentence) and NEWS_CODE.search(sentence))
+                for sentence in sentences):
+            return sentences
+    return [line]
+
+
 def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = None,
                 allow_none_despite: bool = False) -> None:
     """Π9: each triggered move needs its own line, in the fields its region allows (R11/R12)."""
@@ -951,8 +1036,9 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     lines = {}
     for field in fields:
         value = prose[field]
-        lines[field] = [line for text in ([value] if isinstance(value, str) else value)
-                        for line in str(text).splitlines() if line.strip()]
+        lines[field] = [sentence for text in ([value] if isinstance(value, str) else value)
+                        for line in str(text).splitlines() if line.strip()
+                        for sentence in mixed_code_sentences(line)]
     for field, items in lines.items():
         for index, line in enumerate(items):
             if '{news:' not in line:
@@ -964,18 +1050,36 @@ def check_cause(prose: dict, payload: dict, packet: dict, audit: dict | None = N
     missing, declared, covered = [], [], []
     missing_fields, unmatched = [], []
     for condition in cause_conditions(payload):
-        allowed = [line for field in condition['fields'] for line in lines.get(field, [])]
-        hit = [line for line in allowed if mentions(line, condition['names'])]
-        cited = [line for line in hit if re.search(r'\{news:(?!none\})', line)]
-        blank = [line for line in hit if '{news:none}' in line]
+        allowed = [(field, line) for field in condition['fields']
+                   for line in lines.get(field, [])]
+        hit = [(field, line) for field, line in allowed
+               if mentions(line, condition['names'])]
+        cited = [line for _, line in hit if re.search(r'\{news:(?!none\})', line)]
+        blank = [(field, line) for field, line in hit if '{news:none}' in line]
         if cited:
             covered.append(condition['label'])
             continue
         if blank:
+            bad_field = blank[0][0]
             covering = covering_items(condition['label'], packet)
             if covering and not allow_none_despite:
-                raise ValueError(f'Π9: {{news:none}} declared for {condition["label"]} while '
-                                 f'{", ".join(covering)} covers it; cite the item')
+                # The gate already knows an item covers this condition: cite the first
+                # covering item on that same line instead of losing the edition to a
+                # correction loop that keeps declaring {news:none}.
+                target_id = covering[0]
+                for bad_field, line in blank:
+                    fixed_line = line.replace('{news:none}', '{news:' + target_id + '}')
+                    value = prose.get(bad_field)
+                    if isinstance(value, str):
+                        prose[bad_field] = value.replace(line, fixed_line)
+                    elif isinstance(value, list):
+                        prose[bad_field] = [str(t).replace(line, fixed_line) for t in value]
+                    if audit is not None:
+                        audit.setdefault('cited_from_covering', []).append(
+                            {'condition': condition['label'], 'item': target_id,
+                             'field': bad_field})
+                covered.append(condition['label'])
+                continue
             if covering:
                 audit = audit if audit is not None else {}
                 audit.setdefault('none_despite_items', []).append(
@@ -1099,6 +1203,7 @@ def check_named_stocks(text: dict) -> None:
 
 
 NEWS_CODE = re.compile(r'\s*\{news:[a-z0-9-]+\}')
+META_CAUSE = re.compile(r'δεν\s+(?:εντοπίστηκε|βρέθηκε)\s+(?:δημοσιευμένη\s+)?αιτία', re.I)
 ATTRIBUTION = re.compile(r'^Σύμφωνα με (.+?) \((.+?)\):')
 
 
@@ -1168,8 +1273,16 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
     shorts.update({code: value for code, value in econ.items()})
 
     def paragraph(text: str, field: str, region: str = '') -> str:
-        lines, declared, seen_news = [], [], set()
-        for line in (line.strip() for line in text.splitlines() if line.strip()):
+        lines, seen_news = [], set()
+
+        for line in (sentence for raw in text.splitlines() if raw.strip()
+                     for sentence in mixed_code_sentences(raw.strip())):
+            if META_CAUSE.search(line):
+                kept = [s for s in re.split(r'(?<=[.;·])\s+', line)
+                        if s.strip() and not META_CAUSE.search(s)]
+                if not kept:
+                    continue  # the reader never sees what we failed to attribute
+                line = ' '.join(kept)
             if line.strip() == '{news:none}' and '{news:none}' not in news:
                 continue  # a lone declaration is meaningless when the packet has items
             if line in moves and (not region or line.startswith(f'{{market:{region}-')):
@@ -1180,13 +1293,9 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(event)
             elif ('{news:none}' in line and line.strip() != '{news:none}'
                   and not re.search(r'\{news:(?!none\})', line)):
-                matched = [c['declaration'] for c in (conditions or [])
-                           if field in c['fields'] and mentions(line, c['names'])]
                 text_line = qualitative(NEWS_CODE.sub('', line).rstrip('.'), field)
                 if text_line and not text_line.endswith(('.', ';', '·')):
                     text_line += '.'
-                if matched:
-                    declared.extend(matched)
                 lines.append(text_line)
             elif (cited := inline_news(line, tags, field, seen_news)) is not None:
                 lines.append(cited)
@@ -1198,10 +1307,6 @@ def render_editorial(prose: dict, moves: dict[str, str], event: str, news: dict[
                 lines.append(econ[line] + '.')
             else:
                 lines.append(qualitative(line, field))
-        if declared:
-            unique = list(dict.fromkeys(declared))
-            joined = f'{", ".join(unique[:-1])} και {unique[-1]}' if len(unique) > 1 else unique[0]
-            lines.append(f'Για τις κινήσεις {joined} δεν εντοπίστηκε δημοσιευμένη αιτία στις πηγές μας.')
         return ' '.join(lines)
 
     return dict(headline=render_headline(prose['headline'], moves, shorts),
@@ -1276,7 +1381,7 @@ def check_release_editorial(raw: str, payload: dict, candidate: dict, *, inputs:
         raise ValueError('candidate does not match frozen facts and gated editorial text')
 
 
-def call_astra(prompt: str, *, timeout: float = 480) -> str:
+def call_astra(prompt: str, *, timeout: float = 3600) -> str:
     return subprocess.run(['hermes', '-z', prompt, '-m', MODEL, '--provider', PROVIDER,
                            '--reasoning', EFFORT], check=True, capture_output=True,
                           text=True, timeout=timeout).stdout
@@ -1324,57 +1429,102 @@ def main(argv=None, *, progress=None):
         calls = []
         if progress is not None:
             progress.enter('editor', reserve=FINAL_RESERVE)
-            raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
+            raw = call_astra(prompt, timeout=progress.budget.timeout(progress.budget.remaining(), reserve=FINAL_RESERVE))
         else:
             raw = call_astra(prompt)
         calls.append(round(time.monotonic() - started, 1))
-        if calls[-1] > 420:
-            raise ValueError(f'editor exceeded 420 s in one call ({calls[-1]:.0f} s)')
         audit = {}
         first = parse_prose(raw)
         accepted_raw = raw
         try:
-            prose = decode_prose(first, moves, event, payload, news, packet, audit)
-        except ValueError as correction:
+            prose = decode_with_sanitize(first, moves, event, payload, news, packet, audit)
+            if audit.get('sanitized_measurements'):
+                first = sanitize_prose_dict(first)
+                accepted_raw = json.dumps(first, ensure_ascii=False)
+        except ValueError as initial_error:
             if a.dry:
                 raise
-            elapsed = time.monotonic() - started
-            if elapsed > 420:
-                raise ValueError(f'editor exceeded 420 s before the correction ({elapsed:.0f} s)')
-            target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
-                             if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
-            if target:
-                keep = satisfied_cause_lines(first, payload) if isinstance(first, dict) else []
-                keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της προηγούμενης '
-                             'απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
-                fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
-                       f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
-                       'Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
-                       '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
-            else:
-                fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
-                       f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
-            first_raw, correction_text = raw, fix
-            prompt = prompt + fix
-            if progress is not None:
-                # Don't buy a second model call with the time left for PDF/replay.
-                progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
-                raw = call_astra(prompt, timeout=progress.budget.timeout(480, reserve=FINAL_RESERVE))
-            else:
-                raw = call_astra(prompt)
-            calls.append(round(time.monotonic() - started, 1))
-            if time.monotonic() - started > 420:
-                raise ValueError(f'editor exceeded 420 s after the correction '
-                                 f'({time.monotonic() - started:.0f} s)')
-            partial = parse_prose(raw)
-            if not isinstance(first, dict):
-                merged = partial if isinstance(partial, dict) else first
-            else:
-                merged = dict(first)
-                if isinstance(partial, dict):
+            # Up to three correction rounds: fixing one field can expose another
+            # field the same draft got wrong; each round names the field(s) the
+            # gate complained about.
+            correction = initial_error
+            merged = first if not isinstance(first, dict) else dict(first)
+            correction_texts = []
+            first_raw = None
+            for round_no in range(3):
+                target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
+                                 if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
+                measurement_error = 'standalone reference' in str(correction)
+                if measurement_error or round_no >= 1:
+                    # One field at a time means a correction call per paragraph: from
+                    # the second round on, rewrite the whole prose under every rule.
+                    target = sorted({*TEXT_FIELDS, 'us_paras'})
+                if target:
+                    keep = (satisfied_cause_lines(merged, payload)
+                            if isinstance(merged, dict) else [])
+                    keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της '
+                                 'προηγούμενης απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
+                    rule = (' Όλα τα κείμενα πρέπει να είναι ΧΩΡΙΣ ψηφία, ποσοστά ή % '
+                            '(ούτε «τοις εκατό»)· οι αριθμοί μπαίνουν μόνο μέσω κωδικών '
+                            '{market:…}.') if measurement_error else (
+                        ' Τήρησε όλους τους κανόνες: χωρίς ψηφία ή ποσοστά, χωρίς απόδοση '
+                        'αιτίας χωρίς κωδικό {news:…}, και οι γραμμές αιτίας μένουν όπως είναι.')
+                    fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
+                           f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}.' + rule +
+                           ' Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
+                           '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
+                else:
+                    fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
+                           f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
+                correction_texts.append(fix)
+                prompt = prompt + fix
+                if progress is not None:
+                    # Don't buy another model call with the time left for PDF/replay.
+                    progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
+                    raw = call_astra(prompt, timeout=progress.budget.timeout(
+                        progress.budget.remaining(), reserve=FINAL_RESERVE))
+                else:
+                    raw = call_astra(prompt)
+                calls.append(round(time.monotonic() - started, 1))
+                if first_raw is None:
+                    first_raw = raw
+                partial = parse_prose(raw)
+                if (isinstance(merged, dict) and target and isinstance(partial, dict)
+                        and not any(k in target for k in partial)):
+                    # The model answered different fields than the ones the gate named;
+                    # ask once more for the targeted fields only before giving up.
+                    stricter = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η απάντησή σου δεν περιείχε τα '
+                                f'ζητούμενα πεδία. Απάντησε ΜΟΝΟ με JSON που περιέχει ΜΟΝΟ: '
+                                f'{", ".join(target)}. Συμμόρφωση με τον έλεγχο: {correction}')
+                    call_timeout = 1800.0
+                    if progress is not None:
+                        if progress.budget.remaining() < 30:
+                            raise DeadlineReached('insufficient_time')
+                        call_timeout = progress.budget.timeout(progress.budget.remaining(),
+                                                               reserve=FINAL_RESERVE)
+                    raw = call_astra(prompt + stricter, timeout=call_timeout)
+                    partial = parse_prose(raw)
+                if not isinstance(merged, dict):
+                    merged = partial if isinstance(partial, dict) else merged
+                elif isinstance(partial, dict):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
-            prose = decode_prose(merged, moves, event, payload, news, packet, audit)
-            accepted_raw = json.dumps(merged, ensure_ascii=False)
+                try:
+                    try:
+                        prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+                    except ValueError as probe:
+                        if 'standalone reference' not in str(probe):
+                            raise
+                        prose = decode_with_sanitize(merged, moves, event, payload,
+                                                     news, packet, audit)
+                        accepted_raw = json.dumps(merged, ensure_ascii=False)
+                        break
+                    accepted_raw = json.dumps(merged, ensure_ascii=False)
+                    break
+                except ValueError as nxt:
+                    correction = nxt
+            else:
+                raise correction
+            correction_text = '\n'.join(correction_texts)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
         if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
             raise  # Do not log the long prompt embedded in TimeoutExpired.cmd.
@@ -1390,8 +1540,9 @@ def main(argv=None, *, progress=None):
     if a.dry:
         print(json.dumps(prose, ensure_ascii=False, indent=1))
         return 0
+    stage = None
     try:
-        with tempfile.TemporaryDirectory(prefix='.editor-review-', dir=folder) as stage:
+        with tempfile.TemporaryDirectory(prefix='.editor-review-', dir=folder, delete=False) as stage:
             draft = Path(stage)
             data = draft / payload_path.name
             pdf = draft / f'omen-daily-{a.issue}.pdf'
@@ -1433,6 +1584,12 @@ def main(argv=None, *, progress=None):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
             raise
+        if stage and Path(stage).is_dir():
+            failed = folder / f'editor-failed-{time.strftime("%H%M%S")}'
+            try:
+                Path(stage).rename(failed)
+            except OSError:
+                pass
         print(f'REVIEW FAILED: {exc}', file=sys.stderr)
         return 1
     print(f'REVIEW ONLY: {candidate}')

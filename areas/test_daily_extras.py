@@ -76,7 +76,7 @@ class AdpRowTests(unittest.TestCase):
         self.assertEqual(parsed['period'], 'Νοέ. 2026')
 
     def test_adp_row_absent_when_the_source_is_missing(self):
-        events = [event(date(2026, 12, 3), 15, 'USD', 'Low', 'ADP Non-Farm Employment Change')]
-        with patch.object(daily_extras, 'has_release', return_value=False):
+        events = [event(date(2026, 12, 3), 15, 'USD', 'Low', 'ADP Weekly Employment Change')]
+        with patch.object(daily_extras, 'fetch', side_effect=AssertionError('must not fetch')):
             with self.assertRaisesRegex(ValueError, 'no ADP release'):
                 daily_extras.adp_row(events, date(2026, 12, 3))

@@ -3,12 +3,16 @@ import math
 import os
 import signal
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Callable, IO
 from zoneinfo import ZoneInfo
 
 ATHENS = ZoneInfo('Europe/Athens')
 FINAL_RESERVE = 20  # Admission margin, not an observed latency guarantee.
+# Collection still starts at 08:40; the owner extended the publication window by
+# two hours on 2026-12-10 so a correction no longer collides with a 5-minute edge.
+WINDOW_START = time(8, 40)
+PUBLICATION_CUTOFF = time(10, 45)
 
 
 class DeadlineReached(RuntimeError):
@@ -54,8 +58,9 @@ class Budget:
         local = started_utc.astimezone(ATHENS)
         if local.weekday() >= 5:
             raise DeadlineReached("weekend")
-        cutoff_local = local.replace(hour=8, minute=45, second=0, microsecond=0)
-        if local < cutoff_local - timedelta(minutes=5):
+        cutoff_local = datetime.combine(local.date(), PUBLICATION_CUTOFF, ATHENS)
+        earliest = datetime.combine(local.date(), WINDOW_START, ATHENS)
+        if local < earliest:
             raise DeadlineReached("too early")
         if local >= cutoff_local:
             raise DeadlineReached("too late")

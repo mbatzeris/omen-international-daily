@@ -541,6 +541,17 @@ def build(data: dict, out_path: Path) -> Path:
     comm_flow.append(Paragraph(data['comm_source'], S_SRC))
     S.append(KeepTogether(comm_flow))
 
+    if not data.get('forward_rows') and data.get('calendar_rows'):
+        # Fallback: reviewed calendar rows keep the section present even if the
+        # extras forward pass failed.
+        S.append(Spacer(1, 12))
+        S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))
+        S.append(Spacer(1, 2))
+        crows = [['Ώρα', 'Περιοχή', 'Γεγονός', 'Προηγ.', 'Εκτίμηση', 'Επίδραση']] + data['calendar_rows']
+        S.append(table(crows, [CW * 0.08, CW * 0.13, CW * 0.37, CW * 0.12, CW * 0.12, CW * 0.18],
+                       aligns={0: 'LEFT', 3: 'RIGHT', 4: 'RIGHT', 5: 'LEFT'}))
+        if data.get('calendar_source'):
+            S.append(Paragraph('Πηγή: ' + data['calendar_source'], S_SRC))
     if data.get('forward_rows'):
         S.append(Spacer(1, 12))
         S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))

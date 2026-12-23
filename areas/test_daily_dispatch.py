@@ -49,7 +49,7 @@ class DispatchGate(unittest.TestCase):
             self.assertFalse((self.root / 'release-receipt.json').exists())
 
     def test_cannot_seal_before_or_after_publication_window(self):
-        for stamp in (NOW.replace(minute=39, second=59), NOW.replace(minute=45, second=1)):
+        for stamp in (NOW.replace(minute=39, second=59), NOW.replace(hour=10, minute=45, second=1)):
             with self.subTest(stamp=stamp), self.assertRaises(ReleaseBlocked):
                 record_release(self.root, ISSUE, SESSION, stamp, live=True)
             self.assertFalse((self.root / 'release-receipt.json').exists())
@@ -84,7 +84,7 @@ class DispatchGate(unittest.TestCase):
     def test_after_cutoff_cannot_send(self):
         record_release(self.root, ISSUE, SESSION, NOW, live=True)
         with self.assertRaises(ReleaseBlocked):
-            delivery_message(self.root, NOW.replace(minute=45, second=1))
+            delivery_message(self.root, NOW.replace(hour=10, minute=45, second=1))
 
     def test_valid_receipt_cannot_send_changed_bytes(self):
         record_release(self.root, ISSUE, SESSION, NOW, live=True)
@@ -114,5 +114,16 @@ class DispatchGate(unittest.TestCase):
         src = self.root / 'elsewhere.json'
         market.rename(src)
         market.symlink_to(src)
+        with self.assertRaises(ReleaseBlocked):
+            record_release(self.root, ISSUE, SESSION, NOW, live=True)
+
+    def test_rehearsal_can_be_upgraded_to_a_live_release(self):
+        record_release(self.root, ISSUE, SESSION, NOW, live=False)
+        record_release(self.root, ISSUE, SESSION, NOW, live=True)
+        message = delivery_message(self.root, NOW)
+        self.assertEqual(message.count('MEDIA:'), 1)
+
+    def test_foreign_receipt_file_is_never_replaced(self):
+        (self.root / 'release-receipt.json').write_text('{"status": "live_verified"}', encoding='utf-8')
         with self.assertRaises(ReleaseBlocked):
             record_release(self.root, ISSUE, SESSION, NOW, live=True)

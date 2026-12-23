@@ -13,7 +13,7 @@ import argparse
 import hashlib
 import json
 import tempfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -22,7 +22,7 @@ import daily_calendar as calendar
 ROOT = Path(__file__).resolve().parents[1]
 ATHENS = ZoneInfo('Europe/Athens')
 FEED = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
-COUNTRIES = ('USD', 'EUR', 'GBP')
+COUNTRIES = ('USD', 'EUR', 'GBP', 'JPY', 'CNY', 'CHF')
 IMPACT = ('High', 'Medium')
 
 
@@ -59,7 +59,8 @@ def build_packet(issue: date, raw: bytes, fetched_at: datetime, url: str = FEED)
             when = datetime.fromisoformat(row['date']).astimezone(ATHENS)
         except (KeyError, ValueError):
             continue
-        if when.date() != issue or when <= fetched_at:
+        week_end = issue + timedelta(days=4 - issue.weekday())
+        if not issue <= when.date() <= week_end:
             continue
         title = ' '.join(str(row.get('title') or '').split())
         if not title:
@@ -73,6 +74,7 @@ def build_packet(issue: date, raw: bytes, fetched_at: datetime, url: str = FEED)
                        'checked_at': fetched_at.isoformat(timespec='seconds'),
                        'excerpt': json.dumps(row, ensure_ascii=False, sort_keys=True)},
             'source_at': row['date'], 'athens_at': when.isoformat(),
+            'released': when <= fetched_at,
         }
         if row.get('previous'):
             event['prior'] = {'value': str(row['previous']), 'source': event['source']}

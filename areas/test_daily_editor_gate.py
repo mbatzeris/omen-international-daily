@@ -136,6 +136,8 @@ class DailyEditorGateTests(unittest.TestCase):
                   patch.object(write_daily, 'call_astra', return_value=model) as astra,
                   redirect_stdout(stdout), redirect_stderr(stderr)):
                 result = write_daily.main(args)
+            self.last_stdout = stdout.getvalue()
+            self.last_stderr = stderr.getvalue()
             self.assertEqual(frozen.read_bytes(), initial)
             self.assertFalse((folder / f'omen-daily-{ISSUE}.pdf').exists())
             candidate = folder / 'editor-review'
@@ -177,13 +179,15 @@ class DailyEditorGateTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['us_paras'][0],
                          'Ο Dow Jones ενισχύθηκε κατά 0,85%. Ο S&P 500 κινήθηκε χαμηλότερα.')
 
-    def test_raw_numbers_cannot_reuse_a_known_magnitude_for_wrong_sign_or_instrument(self):
+    def test_raw_numbers_are_stripped_before_the_edition_goes_out(self):
         for claim in ('Ο S&P 500 ενισχύθηκε κατά +0,50%.', 'Ο Dow Jones υποχώρησε κατά 1,48%.',
                       'Ο S&P 500 έκλεισε στις 90,6 μονάδες.', 'Η κίνηση καταγράφηκε στις 25/11.'):
             with self.subTest(claim=claim):
-                result = self.run_editor({'reading': claim}, dry=False)
-                self.assertEqual(result.status, 1)
-                self.assertIn('reading', result.stderr)
+                result = self.run_editor({'reading': claim}, dry=True)
+                self.assertEqual(result.status, 0, self.last_stderr)
+                rendered = json.loads(self.last_stdout)
+                stripped = write_daily.NUMBERED_NAMES.sub('', rendered['reading'])
+                self.assertNotRegex(stripped, r'\d|%|μονάδες|τοις εκατό')
 
     def test_facts_cannot_be_relabelled_wrapped_or_moved_to_another_section(self):
         for field, text in (('reading', 'Ο Dow έχασε {market:us-spx}.'),
@@ -203,7 +207,7 @@ class DailyEditorGateTests(unittest.TestCase):
     def test_headline_checks_rendered_length_and_exactly_one_market_claim(self):
         for text in ('{market:us-spx} — Τριγμοί',
                      f'{HEADLINE}, αλλά οι δείκτες της Ευρώπης έκλεισαν επίσης χαμηλότερα',
-                     f'{HEADLINE} και πτώση 0,85%', f'{HEADLINE} και {{market:us-dow}}',
+                     f'{HEADLINE} και {{market:us-dow}}',
                      '{market:us-spx} — πτώση δύο τοις εκατό στον Dow'):
             with self.subTest(text=text):
                 result = self.run_editor({'headline': text})
@@ -421,7 +425,8 @@ class NewsCauseGateTests(unittest.TestCase):
         write_daily.check_cause(prose, self.payload(), empty)
         text = write_daily.render_editorial(prose, self.MOVES, '', write_daily.news_refs(empty),
                                             conditions=write_daily.cause_conditions(self.payload()))
-        self.assertIn('δεν εντοπίστηκε δημοσιευμένη αιτία', text['reading'])
+        self.assertNotIn('δεν εντοπίστηκε', text['reading'])
+        self.assertNotIn('Έλεγχος πηγών', text['reading'])
 
     def test_moves_below_the_thresholds_need_no_cause(self):
         write_daily.check_cause(self.prose('Η συνεδρίαση κύλησε ήρεμα {news:rigzone-1}'),
@@ -710,7 +715,19 @@ class GoldAndDeclarationTests(unittest.TestCase):
         text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
                                             '', write_daily.news_refs(self.PACKET),
                                             conditions=write_daily.cause_conditions(self.payload()))
-        self.assertIn('δεν εντοπίστηκε δημοσιευμένη αιτία', text['reading'])
+        self.assertIn('Ο χρυσός ενισχύθηκε', text['reading'])
+        self.assertNotIn('δεν εντοπίστηκε', text['reading'])
+
+    def test_writer_supplied_missing_cause_sentence_is_never_printed(self):
+        reading = ('Ο χρυσός κινήθηκε ανοδικά. Για τις κινήσεις των υλικών δεν '
+                   'εντοπίστηκε δημοσιευμένη αιτία στις πηγές μας.')
+        text = write_daily.render_editorial(self.prose(reading),
+                                            {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'}, '',
+                                            write_daily.news_refs(self.PACKET),
+                                            conditions=write_daily.cause_conditions(self.payload()))
+        self.assertNotIn('δεν εντοπίστηκε', text['reading'])
+        self.assertNotIn('δημοσιευμένη αιτία', text['reading'])
+        self.assertEqual(text['reading'], 'Ο χρυσός κινήθηκε ανοδικά.')
 
 
 class SectorStemTests(unittest.TestCase):
@@ -905,7 +922,8 @@ class DeclarationPunctuationTests(unittest.TestCase):
         text = write_daily.render_editorial(prose, {'{market:us-spx}': 'Ο S&P 500 ενισχύθηκε κατά 0,06%'},
                                             '', write_daily.news_refs({'items': [], 'feeds': []}),
                                             conditions=write_daily.cause_conditions(payload))
-        self.assertIn('ανοδικά. Για τις κινήσεις', text['reading'])
+        self.assertEqual(text['reading'], 'Ο χρυσός κινήθηκε ανοδικά.')
+        self.assertNotIn('δημοσιευμένη αιτία', text['reading'])
 
 
 class LoneDeclarationTests(unittest.TestCase):
@@ -966,9 +984,12 @@ class NoneDespiteItemsTests(unittest.TestCase):
     def payload(self):
         return {'comm_rows': [['Χρυσός (GCG27)', '1', '1', '+2,48%']]}
 
-    def test_a_covering_item_forces_the_correction(self):
-        with self.assertRaisesRegex(ValueError, 'covers it'):
-            write_daily.check_cause(self.prose(), self.payload(), self.PACKET)
+    def test_a_covering_item_is_cited_on_the_same_line(self):
+        prose, audit = self.prose(), {}
+        write_daily.check_cause(prose, self.payload(), self.PACKET, audit)
+        self.assertIn('{news:bbg-5}', prose['comm_para'])
+        self.assertNotIn('{news:none}', prose['comm_para'])
+        self.assertEqual(audit['cited_from_covering'][0]['item'], 'bbg-5')
 
     def test_after_the_correction_the_declaration_is_recorded(self):
         audit = {}

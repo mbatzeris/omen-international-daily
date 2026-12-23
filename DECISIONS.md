@@ -1,5 +1,69 @@
 # Decisions
 
+## 2026-12-23 — the calendar section can no longer vanish
+
+On 23/12 the edition carried no ΗΜΕΡΟΛΟΓΙΟ although the reviewed calendar packet had Core PCE, Final GDP and BOJ: the PDF builder renders only `forward_rows`, and the extras forward pass had not populated them (the packet supplied `calendar_rows` only). `daily_rehearsal.with_calendar` now derives `forward_rows`/`forward_source` from the reviewed `watch` events when missing, `daily_extras` translates Core PCE, and `build_omen_daily` falls back to `calendar_rows` if `forward_rows` is still empty. Regression test `test_daily_calendar_forward.py`; 307 daily tests OK.
+
+## 2026-12-23 — editor reliability: sanitize typed measurements, rewrite-all correction rounds
+
+Daily holds came from the Sol writer slipping past prose rules (typed numbers/percentages in `reading`, `us_paras`, `comm_para`; Π9 `{news:none}` despite a covering item). The writer now repairs instead of losing the edition:
+- `sanitize_measurements` / `decode_with_sanitize` strip standalone numbers, percentages, times and orphan units from prose (protecting `{market:…}`/`{news:…}` codes and named instruments, turning `10ετές` into `δεκαετές`) and retry `decode_prose`; recorded in audit as `sanitized_measurements`.
+- The correction loop is up to 3 rounds; measurement errors target all prose fields at once, and from round 2 on every round rewrites the whole prose under all rules keeping accepted cause lines.
+- Π9 with a covering item auto-cites `{news:<id>}` (audit `cited_from_covering`); wrong-field bug in the Π9 message fixed.
+- Gates that guard facts (stale/wrong sign, missing citation for declared cause, absence-of-cause wording) still hold. Daily suite 306 OK.
+
+## 2026-12-22 — automatic rollover for all futures (not just index futures)
+
+CLF27 expired on 2026-12-21 and the 22/12 collection held for missing verified CL, so the rollover was generalised. `daily_market.contract_expiry(root, year, month)` encodes each family's rule: ES/NQ/YM quarterly third Friday (roll 8 days before), CL three business days before the 25th of the prior month, BZ last business day of the prior month, GC active months Feb/Apr/Jun/Aug/Oct/Dec, SI Mar/May/Jul/Sep/Dec on the third-last business day of the delivery month. `auto_contract(root, as_of)` picks the first qualifying month; `resolve_contract` uses the configured contract and falls back to it only on 'expired' or 'roll date reached' (malformed or missing configuration still errors). `daily_data_pull.futures`, `collect` and `make_daily._contracts` all resolve through it. Tests: `test_daily_auto_roll.py` (5); daily suite 300 OK.
+
+## 2026-12-17 — quarterly futures roll at 8 days before expiry
+
+Review #12: the international edition still used ESZ26/NQZ26/YMZ26 one day before expiry while liquidity had moved to March. `assets/market-futures.json` now configures ESH27.CME / NQH27.CME / YMH27.CBT (last trade 2027-03-19), and `daily_market.contract_spec()` rejects an ES/NQ/YM contract once the session is within 8 days of its last trade (roll date), so a stale config holds instead of quoting the expiring contract. Tests: `test_daily_futures_roll.py`.
+
+## 2026-12-16 — CNBC previous-close fallback for cash indices
+
+Yahoo left the 2026-12-15 daily close empty for `^FCHI`, `^STOXX50E`, `^HSI`, `^KS11`, `^N225` (cash spot indices, not futures), so the 16/12 edition held after its retry; `^FTSE` and `^GDAXI` also lacked it at midday. Fallback: `cnbc_previous_close()` in `daily_data_pull.py` fills the missing session for the cash indices we collect (`^GSPC`, `^IXIC`, `^DJI`, `^GDAXI`, `^FTSE`, `^STOXX`, `^FCHI`, `^STOXX50E`, `^HSI`, `^KS11`, `^N225`) from CNBC's exchange-sourced quote. It is bound to the session by the quote's own timestamp (`last` when the quote is dated on the missing session; `previous_day_closing` when the quote is dated the collection day and the missing date is the last expected session before it). Requires `code == 0`, `source == 'Exchange'`, instrument-name match, numeric value; one request per symbol (CNBC's batched response returns code 1 for `.STOXX50E`/`.HSI`), plain urllib with up to 5 retries because some TLS fingerprints get code 1. Observability: per-instrument `fallback` provenance in evidence and the index caption adds «Κλεισίματα που έλειπαν από το Yahoo: CNBC (προηγούμενο κλείσιμο, πηγή χρηματιστηρίου) για …». Verified live: `^FCHI 8.124,02`, `^STOXX50E 6.008,30`, `^HSI 22.126,36`, `^KS11 5.010,04`, `^N225 58.198,21`, `^GDAXI 25.141,77`, `^FTSE 10.604,86` for 15/12; CAC and HSI values match the official Euronext / HSI pages. Tests: `test_daily_cnbc_fallback.py` (7).
+
+## 2026-12-14 — editor latency caps removed; the deadline is the only limit
+
+The 14/12 attempt held at 08:48:42 not because of content but because of a legacy self-imposed cap: the first draft took 212 s, the correction answered at 283.6 s, and the total 496 s tripped the 420-second rule written for the old five-minute edge — with 6,977 s still left in the window. The owner asked for the cap to be removed outright. The 420-second checks and the 900/1800 s replacement are gone: each editor call now gets whatever remains of the publication window minus the final reserve, and the subprocess timeout follows the same number. Only the 10:45 cutoff limits the editor. Validation gates and the editor pin are unchanged.
+
+## 2026-12-11 — the reader never sees «δεν εντοπίστηκε/βρέθηκε αιτία»
+
+Owner instruction after the 11/12 edition printed «Για τις κινήσεις … δεν εντοπίστηκε δημοσιευμένη αιτία στις πηγές μας»: absence of attribution is internal bookkeeping, not reader content. The renderer no longer appends the aggregated declaration sentence, a lone `{news:none}` renders nothing, and any writer-supplied sentence containing «δεν εντοπίστηκε/βρέθηκε … αιτία» is stripped before layout. `check_pdf` now also forbids these phrases so a regression holds the build instead of reaching the page. The Π9 gate and its receipt fields are untouched.
+
+## 2026-12-10 — permanent glossary: Consumer Discretionary → «κυκλικά καταναλωτικά αγαθά»
+
+The owner fixed the Greek rendition. `SECTOR_EL` now maps the English sector name to «κυκλικά καταναλωτικά αγαθά» (genitive «των κυκλικών καταναλωτικών αγαθών» in generated clauses and Π9 declarations); the old «διακριτική κατανάλωση» is rejected by the sector-name gate, and the editor prompt states the rule. Generated sector clauses now use the genitive (`Ο κλάδος της ενέργειας…`) instead of the bare subject. The approved chart keeps its English sector labels; the rule governs Greek text. Regression: `test_daily_sector_names.py`.
+
+## 2026-12-10 — publication window extended to 10:45, collection unchanged
+
+The owner moved publication two hours forward after repeated collisions with the five-minute edge: collection still starts at 08:40 (same snapshot, news and calendar clocks), but the attempt may now compose, correct, render and seal until **10:45 Athens**. A normal run still publishes around 08:44; the extra time is used only when the editor needs a correction. Mandatory gates, the editor pin and the 08:40 collection are unchanged. Known consequence: an edition that actually uses the late hours carries the 08:40 snapshot and the 08:45 news cap, so it is a later publication of the same morning data, not a new collection.
+
+## 2026-12-10 — Greek spelled-out instrument names in the identity gate
+
+The editor legitimately writes «δεκαετούς» instead of «10ετές»; the inline market-code identity gate only knew the numeral form and rejected a complete draft after correction. The gate now accepts the spelled-out stem for the ten-year yield, with a regression test built from the exact failing line. This is a name-recognition fix, not a relaxation: unknown instruments still fail, and the direction/sign and region checks are unchanged.
+
+## 2026-12-09 — four-page check follows document order, not fixed page numbers
+
+A corrected draft can legitimately grow to four pages; the renderer flows content, so the econ block moved to page 1 and the index table to page 2. The four-page branch required each section on an exact page and held a complete, correctly ordered edition (`p3 required sections missing or out of order`). The check now requires every section to be present and in document order for any page count ≥3 — the same rule the three-page branch already used — while keeping disclosure on the last page, six cover tiles, per-page fill, overflow and overlap checks. Evidence: the rejected PDF now passes `CHECK OK · 4 pages · p1 97% · p2 79% · p3 97% · p4 12%`, and the full morning worker (same code, five-minute budget, real sources, pinned Sol, one correction) passed in 236.7 s with 63.6 s remaining. A failed PDF check now preserves its artifacts as `editor-failed-*` instead of deleting them.
+
+## 2026-12-09 — delivery on verified success, published window unchanged
+
+The owner asked that the international daily actually deliver (Telegram, today and every weekday) and that rule conflicts be raised immediately. Delivered behaviour:
+- The 08:40 job still runs the full collection, pinned Sol editor, PDF gate and receipt checks inside its window. On a passing rehearsal it now upgrades the receipt to `live_verified` and prints one `MEDIA:` attachment; a refusal (late window, changed bytes, non-Treasury curve, foreign receipt) prints a named hold with no attachment. The window, editor pin and every mandatory gate are unchanged.
+- Sealing now verifies every artifact the editor receipt declares (including `editor-attempt1/2` and `editor-correction`), instead of only four fixed names. A corrected draft could previously never be sealed — this was the "editor or PDF receipt does not match the attempt" failure on today's 10:21 run — and the fix does not relax any check: undeclared, tampered, missing or path-escaping artifacts still block.
+- ADP evidence distinguishes the monthly report from the weekly NER Pulse (four-week average), requires the issuer publication timestamp to match the covered session, handles negative monthly prints, and the Fed calendar parser can no longer read a neighbouring year or the strategy meeting as a decision. Forward calendar rows sort chronologically across the year boundary.
+- News packets record the true window end; the owner approved today's late edition to include items up to composition time (today only).
+
+Deployed to production: 13 files, backup `/home/hermes/.hermes/backups/omen-international/20261209-delivery-ub5t6zxf/areas-before.tar.gz` (sha256 `22962c7bab613037342bf53976c0a114006eb95c176f03b83d29a116702ab3b3`), bytes verified; production daily suite 274 tests run, one skipped, no failures. Scheduler jobs and wrappers untouched.
+
+## 2026-12-09 — merged changes deployed to no-send preflight only
+
+The owner explicitly approved installing the merged international-daily changes in the existing preflight, without changing its schedule, delivery, or mandatory gates. Installed only the 20 `areas/` files changed from public base `86dd5f37f2a76c508a0e9bae9ed54c3f9873b28f` to merged main `751c032855e9543a68681e11c973ccb3a1572a38` (PRs #3, #5, #6, #7 and #8); each previous file matched the base and each installed file was checked byte-for-byte against that target. Prior `areas/` backup: `/home/hermes/.hermes/backups/omen-international/20261209-preflight-7rodhfpd/areas-before.tar.gz`, SHA-256 `5c3b6f2dc24eb52a9ee6478cccad28d7e18cb041dd75fcd0664942d793748cbe`; archive contents were verified against the prior tree. Scheduler configuration and wrappers were unchanged. Production daily suite: 244 tests run, one skipped, no failures. This is not evidence of a complete 08:40–08:45 run or authorization to distribute an edition.
+
+The 09/12 scheduled attempt had already failed on the old candidate-directory collision. A later isolated review with current sources and the pinned Sol editor also held at `comm_para`: market and news codes in separate sentences on one physical line were handed together to the news renderer. The original editor output and its targeted correction were recovered for diagnosis; with the same frozen inputs and gates, a diagnostic sentence break changed the decoder result from fail to pass. This separate renderer defect is not fixed by the deployed merge; the failed late review is not a live edition.
+
 ## 2026-11-27 — guarded edition preflight resumed, without live PDF delivery
 
 The 08:40 Athens weekday job `d1a180450124` now runs the isolated `areas/daily_attempt.py` instead of the old ungated single-date PDF recipe. The private origin receives a named hold or rehearsal status, never an attachment. Catch-up is off. Exact-date Yahoo rechecks on 27/11 returned missing/NaN 26/11 closes for Xetra sector proxies even though DAX returned that date. The 26/11 named Brent bar was present in two earlier snapshots and absent from later exact-date and period queries. Both FRED routes still stopped at 24/11. The optional sector chart alone is not a release blocker; split regional dates, required missing quotes and lack of independently reviewed calendar evidence are.
@@ -111,41 +175,14 @@ The 26/11 market collection used the 25/11 US and European closes, exact Treasur
 
 2026-12-04: VIX made source-proof. Yahoo's ^VIX EOD bar frequently lags at build time (07:30 snapshot missed it; the 3/12 bar was absent at 07:38 while 18.46 was already published), so daily_data_pull.fetch_cboe_vix() now reads CBOE's official VIX_History.csv and fills any session the Yahoo record lacks; the record keeps its Yahoo provenance (fill_source=CBOE) so the venue checks pass, evidence carries vix_source and the index source line prints "VIX: CBOE (VIX History CSV)". VIX YTD base added from CBOE: 14.95 (31/12/2025) -> +23.48%, so the index row is complete. Yesterday's close 18.38 (2/12) verified on both sources.
 
-2026-12-04 analyst upgrade (branch ermis-analyst-upgrade, PR pending):
-- Step 1: patch applied; EFFORT=max; dispatch EDITOR and its fixtures aligned to max.
-- Step 2: inline {market:…} codes render as «(<change>)» behind identity, direction and region gates.
-- Step 3: sector / Nvidia / econ codes built only for the covered session's caption; econ phrases from econ.json.
-- Step 4: Π9 extended to |index|≥1%, hero stock ≥3% and sector extremes ≥1.5%; reading must cite {news:<id>} or {news:none}.
-- Step 5: news_health.py records per-feed yield; no feed met the 5/10 failure rule, nothing added or removed.
-- Step 6: ADP row parsed from the official ADP release on PR Newswire (actual + revised prior), consensus from FF.
-- Step 7: the reading's third sentence uses today's forward events (issue-day rows only, no times typed).
-- Step 8: model unchanged (deepseek-v4.1-flash, effort max); tokens/time recorded in the review note.
+2026-12-04: daily editor switched (owner instruction) from deepseek-v4.1-flash/opencode-go/medium to
+Sol 6.2 — gpt-6.2-sol/openai-codex/high. write_daily.py MODEL/PROVIDER/EFFORT, daily_dispatch.EDITOR
+and the receipt fixtures aligned; tests 141 OK (skipped=1). Applied to the analyst-upgrade branch too
+(receipt records gpt-6.2-sol/openai-codex/high).
 
-2026-12-04 Round 2 (branch ermis-analyst-upgrade, PR #1):
-- Π9 per triggered move; declarations ({news:none}) accepted, printed as «(χωρίς δημοσιευμένη αιτία)» and
-  recorded per condition in the receipt.
-- Overnight futures/Asia codes with mandatory quote time; no code when the quote is missing or older than
-  3 hours; never inside session paragraphs.
-- Headline may be a free Greek sentence with 1–2 codes (session indices, Brent, 10Y, futures, Asia).
-- Calendar translated to Greek with an estimate column; unknown events stay English and are recorded.
-- Layout flows (KeepTogether) targeting 3 pages; gate accepts 3–4 pages and fails an intermediate page
-  below 50% fill.
-
-2026-12-04 Round 3 (branch ermis-analyst-upgrade, PR #1):
-- Π9 conditions carry the fields their region allows; declarations count per line, not per paragraph.
-- The reading must carry the top-ranked overnight move with a real news code when the packet has items.
-- Renderers merge same-paragraph declarations into one sentence; the receipt keeps the per-condition list.
-- Number gate: ≥2 market codes in us_paras, ≥1 in eu_para, Nvidia always with us-nvda.
-- Corrections target only the failed fields and must keep existing cause lines; total editor time above
-  420 s aborts the edition.
-
-2026-12-04 Round 4 (R17/R18):
-- Commodity/rate conditions match tagged row labels (Brent (BZG27), Χρυσός (GCG27)); 10Y reads comm_rows.
-- Declarations never render mid-sentence; unmatched ones are recorded; a coded line must end a complete
-  sentence (no trailing comma, no lowercase continuation).
-- Corrections pass the cause lines that must survive, so rewriting a field cannot drop another cause.
-
-2026-12-04 Round 5 (R19):
-- inline_news substitutes each {news:<id>} with its attribution at the code's position; the prompt
-  requires one claim, one code, immediately after the claim.
-- Declaration lines keep a full stop before the aggregated paragraph note.
+2026-12-07: deployed the merged analyst upgrade (public main 32ea085) into the production tree:
+write_daily, make_daily, daily_attempt, daily_news, daily_extras, daily_rehearsal, build_omen_daily,
+check_pdf, news_health, DAILY-SPEC and the daily tests. Includes U1 (08:40 rebuilds from its own
+snapshot, 20-minute staleness stop, receipt snapshot note) and U2 (news window starts six hours before
+the last completed NYSE close). Production tests 194 OK (skipped=1). VIX exemption follows in a
+separate PR (owner decision; supersedes review item R22).

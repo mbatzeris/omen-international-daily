@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, timedelta
 import html as html_lib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -92,7 +93,7 @@ def ff_quote(events: list[dict], day: date, name_fragment: str, key: str):
     return None
 
 
-def greek_cell(value: str, unit: str) -> str:
+def greek_cell(value: str | float | int | None, unit: str) -> str:
     text = str(value).strip()
     if text in ('', '—', '-'):
         return '—'
@@ -158,33 +159,103 @@ def first_ism_article() -> str:
 
 def parse_adp(text: str, period_name: str = '') -> dict:
     """Actual, revised prior and period from an ADP National Employment Report release."""
-    actual = re.search(r'increased by ([\d,]+) jobs in (\w+)', text)
+    actual = re.search(r'(increased|decreased) by ([\d,]+) jobs in (\w+)', text)
     revised = re.search(r'was revised from ([\d,]+) to ([\d,]+)', text)
     if not actual:
         raise ValueError('ADP release: jobs figure not found')
-    month = actual.group(2)
+    sign = -1 if actual.group(1) == 'decreased' else 1
+    month = actual.group(3)
     periods = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'April': 'Απρ.', 'May': 'Μάι.',
                'June': 'Ιούν.', 'July': 'Ιούλ.', 'August': 'Αύγ.', 'September': 'Σεπ.', 'October': 'Οκτ.',
                'November': 'Νοέ.', 'December': 'Δεκ.'}
-    return {'actual': int(actual.group(1).replace(',', '')),
+    return {'actual': sign * int(actual.group(2).replace(',', '')),
             'prior': int(revised.group(2).replace(',', '')) if revised else None,
             'period': f'{periods.get(month, month)} {period_name}' if period_name else periods.get(month, month)}
 
 
+def adp_publication_time(article: str, session: date) -> datetime:
+    """Require an unambiguous source publication timestamp on the covered day."""
+    class DateMeta(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.values = []
+
+        def handle_starttag(self, tag, attrs):
+            fields = dict(attrs)
+            if tag.lower() == 'meta' and (fields.get('name') or '').lower() == 'date':
+                self.values.append(fields.get('content', ''))
+
+    meta = DateMeta()
+    meta.feed(article)
+    try:
+        stamps = [datetime.fromisoformat(value) for value in meta.values]
+        if (not stamps or any(stamp.utcoffset() is None for stamp in stamps)
+                or len({stamp.astimezone(ATHENS) for stamp in stamps}) != 1
+                or {stamp.astimezone(ATHENS).date() for stamp in stamps} != {session}):
+            raise ValueError('publication date differs from covered session')
+    except (TypeError, ValueError) as error:
+        raise ValueError('ADP publication date missing, invalid, or not the covered session') from error
+    return stamps[0].astimezone(ATHENS)
+
+
 def adp_row(events: list[dict], session: date) -> dict:
-    if not has_release(events, session, 'ADP'):
+    monthly = [event for event in events if event['date'] == session.isoformat()
+               and event['name'].casefold() == 'adp non-farm employment change']
+    if not monthly:
         raise ValueError('no ADP release on the covered session')
     html = fetch(PRN_ADP_SEARCH)
-    links = re.findall(r'href="(/news-releases/adp-national-employment-report-private-sector-employment-increased-by-[^"]+\.html)"', html)
+    links = re.findall(r'href="(/news-releases/adp-national-employment-report-private-sector-employment-(?:increased|decreased)-by-[^"]+\.html)"', html)
     if not links:
         raise ValueError('ADP release link not found on PR Newswire')
     url = 'https://www.prnewswire.com' + links[0]
-    parsed = parse_adp(plain(fetch(url)), str(session.year))
-    cons = (ff_quote(events, session, 'ADP', 'forecast') or '—').replace('K', '').replace('%', '').strip('~ ')
+    article = fetch(url)
+    adp_publication_time(article, session)
+    parsed = parse_adp(plain(article), str(session.year))
+    cons = (ff_quote(events, session, 'ADP Non-Farm Employment Change', 'forecast') or '—').replace('K', '').replace('%', '').strip('~ ')
     return {'name': 'ADP απασχόληση', 'period': parsed['period'],
-            'prior': greek_cell(parsed['prior'], 'χιλ.') if parsed['prior'] is not None else '—',
-            'cons': greek_cell(cons, 'χιλ.'), 'actual': greek_cell(parsed['actual'], 'χιλ.'),
+            'prior': greek_cell(parsed['prior'] / 1000, 'χιλ.') if parsed['prior'] is not None else '—',
+            'cons': greek_cell(cons, 'χιλ.'), 'actual': greek_cell(parsed['actual'] / 1000, 'χιλ.'),
             'unit': 'χιλ.', 'source': {'publisher': 'ADP · PR Newswire', 'url': url}}
+
+
+def adp_weekly_row(events: list[dict], session: date) -> dict:
+    """The distinct NER Pulse: a four-week average, not the monthly report."""
+    scheduled = [event for event in events if event['date'] == session.isoformat()
+                 and event['name'].casefold() == 'adp weekly employment change']
+    if not scheduled:
+        raise ValueError('no ADP weekly release on the covered session')
+    search = fetch(PRN_ADP_SEARCH)
+    links = re.findall(r'href="(/news-releases/adp-national-employment-report-preliminary-estimate-for-[^"]+\.html)"', search)
+    if not links:
+        raise ValueError('ADP weekly issuer release not found')
+    url = 'https://www.prnewswire.com' + links[0]
+    article = fetch(url)
+    published = adp_publication_time(article, session)
+    matching = [event for event in scheduled
+                if datetime.fromisoformat(event['athens_at']).astimezone(ATHENS) == published]
+    if len(matching) != 1:
+        raise ValueError('ADP weekly publisher time does not match a unique calendar event')
+    text = plain(article)
+    pattern = (r'Week ending\s+Change\s+\(Four-week moving average, seasonally adjusted\)\s+'
+               r'(\d{1,2}/\d{1,2}/\d{4})\s+([\d,]+)\s+'
+               r'(\d{1,2}/\d{1,2}/\d{4})\s+([\d,]+)')
+    table = re.search(pattern, text, flags=re.I)
+    prose = re.search(r'four weeks ending\s+(' + MONTHS + r')\s+(\d{1,2}),\s+(\d{4})'
+                      r'.{0,180}?average of ([\d,]+) jobs per week', text, flags=re.I)
+    if not table or not prose:
+        raise ValueError('ADP weekly period or values could not be verified')
+    end = datetime.strptime(table.group(1), '%m/%d/%Y').date()
+    prior_end = datetime.strptime(table.group(3), '%m/%d/%Y').date()
+    prose_end = datetime.strptime(' '.join(prose.group(i) for i in (1, 2, 3)), '%B %d %Y').date()
+    actual = int(table.group(2).replace(',', ''))
+    if end != prose_end or end - prior_end != timedelta(days=7) or actual != int(prose.group(4).replace(',', '')):
+        raise ValueError('ADP weekly narrative and issuer table disagree')
+    prior = int(table.group(4).replace(',', ''))
+    forecast = (matching[0].get('forecast') or '—').replace('K', '').strip('~ ')
+    return {'name': 'ADP NER Pulse · μέσος όρος 4 εβδομάδων', 'period': end.strftime('%d/%m/%Y'),
+            'prior': greek_cell(prior / 1000, 'χιλ.'), 'cons': greek_cell(forecast, 'χιλ.'),
+            'actual': greek_cell(actual / 1000, 'χιλ.'), 'unit': 'χιλ./εβδ.',
+            'source': {'publisher': 'ADP · PR Newswire', 'url': url}}
 
 
 def hicp_rows(events: list[dict], bundle: Path, session: date) -> tuple[dict, dict]:
@@ -291,7 +362,10 @@ def next_fomc_decision(issue: date) -> date | None:
         anchor = html.find(f'{year} FOMC Meetings')
         if anchor < 0:
             continue
-        segment = html[anchor:anchor + 2500]
+        start = anchor + len(f'{year} FOMC Meetings')
+        boundary = re.search(r'\b(?:(?:19|20)\d{2}\s+FOMC Meetings\b|Monetary Policy Strategy Meeting\b|Note\s*:)',
+                             html[start:])
+        segment = html[start:start + boundary.start()] if boundary else html[start:]
         for match in re.finditer(r'(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})-(\d{1,2})', segment):
             try:
                 end = datetime.strptime(f'{match.group(1)} {match.group(3)} {year}', '%B %d %Y').date()
@@ -324,6 +398,8 @@ EVENT_EL = {
     'Core PPI m/m': 'Τιμές παραγωγού, βασικές, μηνιαίες',
     'Retail Sales m/m': 'Λιανικές πωλήσεις, μηνιαίες',
     'Core Retail Sales m/m': 'Λιανικές πωλήσεις, βασικές, μηνιαίες',
+    'Core PCE Price Index m/m': 'Δείκτης τιμών PCE, βασικός, μηνιαίος',
+    'PCE Price Index m/m': 'Δείκτης τιμών PCE, μηνιαίος',
     'GDP q/q': 'ΑΕΠ, τριμηνιαίο',
     'Prelim GDP q/q': 'ΑΕΠ, προκαταρκτικό, τριμηνιαίο',
     'Final GDP q/q': 'ΑΕΠ, τελικό, τριμηνιαίο',
@@ -351,11 +427,15 @@ def forecast_cell(value) -> str:
 
 
 def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list[dict]]:
-    regions = {'EUR': 'Ευρωζώνη', 'USD': 'ΗΠΑ', 'GBP': 'Βρετανία'}
+    regions = {'EUR': 'Ευρωζώνη', 'USD': 'ΗΠΑ', 'GBP': 'Βρετανία',
+               'JPY': 'Ιαπωνία', 'CNY': 'Κίνα', 'CHF': 'Ελβετία'}
+    week_end = (issue + timedelta(days=4 - issue.weekday())).isoformat()
     rows, sources = [], []
+    order = []
     for event in events:
-        if (event['date'] != issue.isoformat() or event['impact'] not in ('High', 'Medium')
-                or event['country'] not in ('USD', 'EUR', 'GBP')):
+        if (not issue.isoformat() <= event['date'] <= week_end
+                or event['impact'] not in ('High', 'Medium')
+                or event['country'] not in regions):
             continue
         stamp = datetime.fromisoformat(event['athens_at'])
         title = EVENT_EL.get(event['name'], event['name'])
@@ -365,12 +445,14 @@ def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list
         rows.append([gr_day(stamp.date()), stamp.strftime('%H:%M'),
                      regions.get(event['country'], event['country']),
                      title, forecast_cell(event.get('forecast'))])
+        order.append((stamp.date(), stamp.strftime('%H:%M')))
         sources.append({'publisher': 'Forex Factory', 'url': FF_FEED})
     try:
         day = next_employment_report(issue)
         if day:
             rows.append([gr_day(day), athens_time(day, 8, 30, 'America/New_York'), 'ΗΠΑ',
                          'Έκθεση απασχόλησης', '—'])
+            order.append((day, rows[-1][1]))
             sources.append({'publisher': 'U.S. Bureau of Labor Statistics', 'url': BLS_SCHEDULE})
     except Exception:  # noqa: BLE001 - the schedule page is best effort
         pass
@@ -378,11 +460,12 @@ def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list
         day = next_fomc_decision(issue)
         if day:
             rows.append([gr_day(day), athens_time(day, 14, 0, 'America/New_York'), 'ΗΠΑ', 'Απόφαση Fed', '—'])
+            order.append((day, rows[-1][1]))
             sources.append({'publisher': 'Federal Reserve', 'url': FED_CALENDAR})
     except Exception:  # noqa: BLE001
         pass
-    rows.sort(key=lambda row: (row[0].split()[1], row[1]))
-    return rows, sources
+    ordered = sorted(zip(order, rows, strict=True), key=lambda pair: pair[0])
+    return [row for _, row in ordered], sources
 
 
 def gr_day(day: date) -> str:
@@ -439,6 +522,10 @@ def main(argv=None) -> int:
             us_rows.append(adp_row(events, session))
         except Exception as exc:  # noqa: BLE001
             print('adp skipped:', str(exc)[:120])
+        try:
+            us_rows.append(adp_weekly_row(events, session))
+        except Exception as exc:  # noqa: BLE001
+            print('adp weekly skipped:', str(exc)[:120])
         try:
             eu_rows.extend(hicp_rows(events, bundle, session))
         except Exception as exc:  # noqa: BLE001

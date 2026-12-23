@@ -1,51 +1,52 @@
 # Status
 
-## 2026-12-07 — U1/U2 (Alfred review)
-- Cause of the 07/12 08:40 failure, reproduced with the same payload: `WRITER FAILED: reading: use a
-  standalone reference rather than writing a measurement` — the editor typed a measurement in free prose
-  and the production writer has no field-targeted correction, so both attempts were rejected. The stale
-  bundle (07:00, no futures) was a second defect.
-- U1: the 08:40 job always rebuilds the bundle from its fresh snapshot, refuses a snapshot older than
-  20 minutes, and the receipt records the snapshot name/time/sha256.
-- U2: the news window starts six hours before the last completed NYSE close (Monday → Friday 17:00 Athens),
-  with MAX_ITEMS scaled for longer windows. Tests 194 OK.
+## 2026-12-22 — futures rollover is automatic
+- `resolve_contract` rolls expired/near-expiry BZ/CL/GC/SI/ES/NQ/YM to the next active contract by rule; 22/12 resolves CL→CLG27, BZ→BZG27, GC→GCG27, SI→SIH27, ES/NQ/YM→H27. 300 daily tests green. Branch synced (2d37c8c).
 
-## 2026-12-07 — live re-run from the 08:40 snapshot
-- The 08:40 job failed and used the 07:00 bundle. Rebuilt with the branch pipeline from snapshot
-  084026: 3 pages 96/91/80, one editor call (186.7 s), CHECK OK. Late run, not dispatched.
+## 2026-12-17 — index futures rolled to March
+- Config ES/NQ/YM → ESH27/NQH27/YMH27; roll-date check (8 days) added; 295 daily tests green.
 
-## 2026-12-04 — Round 5 (R19)
-- Each news source renders next to the claim it supports; declarations keep their full stop. Tests
-  188 OK. r5 edition: 3 pages 99/98/88, 265.1 s, CHECK OK.
+## 2026-12-16 — cash-index close fallback (CNBC) in place
+- Yahoo had no 15/12 close for ^FCHI, ^STOXX50E, ^HSI, ^KS11, ^N225 (and later ^FTSE/^GDAXI); the 08:40 run held. Added session-bound CNBC fallback for the collected cash indices in `daily_data_pull.py`; live collections fill all; 292 daily tests green in both trees.
 
-## 2026-12-04 — Round 4 (R17/R18)
-- Contract-tagged rows now create the Brent/gold/10Y conditions (they were dead); every {news:none}
-  is aggregated or recorded; coded lines must close a complete sentence; corrections carry the cause
-  lines to preserve. Tests 186 OK. r4 edition: 3 pages 99/98/86, 270.5 s, CHECK OK.
+## 2026-12-14 — hold was a latency cap, not a content failure
+- Attempt `review-fkha7ybr`: editor 212 s, correction 283.6 s, killed by the old 420 s rule at 08:48:42 despite the 10:45 cutoff. Per the owner, the per-call/total editor caps are removed entirely; the 10:45 window is the only limit. 285 daily tests green in both trees.
 
-## 2026-12-04 — Round 3 (review)
-- Region-scoped Π9 (US vs EU fields), overnight cause in the reading, one aggregated declaration per
-  paragraph, number gate (≥2 US codes, ≥1 EU), field-targeted corrections with per-call timing and a
-  420 s stop. Tests 182 OK. R16 edition: 3 pages 99/96/86, 217.7 s, CHECK OK — review/2026-12-04-r3/.
+## 2026-12-11 — no absence-of-cause sentences in the PDF
+- Removed the aggregated «δεν εντοπίστηκε δημοσιευμένη αιτία» line and the source-check note; writer-supplied variants are stripped at render, and `check_pdf` forbids them. 285 daily tests green in both trees.
 
-## 2026-12-04 — Round 2 (review)
-- Π9 per move (Brent/10Y/gold/indices/Nvidia/sectors/futures/Asia) with visible declarations; overnight
-  codes with quote times; free Greek headline with 1–2 codes; Greek calendar with forecasts; 3-page flow
-  with fill gate. Tests 177 OK. R9 edition: 3 pages 99/93/88, 294 s, CHECK OK — review/2026-12-04-r2/.
+## 2026-12-10 — sector glossary applied
+- Consumer Discretionary now renders as «κυκλικά καταναλωτικά αγαθά» everywhere in Greek text; editor prompt updated, 284 daily tests green (production and inline trees).
 
-## 2026-12-04 — analyst upgrade (review pending)
-- Branch `ermis-analyst-upgrade` (PR pending, no merge). Writer now: Greek cause sentences with
-  inline source tags, causal chains instead of a daily fake contradiction, cause-first search across
-  indices/sectors/Nvidia/Brent/yields, and snippets from the news packet.
-- Inline codes: market values inside sentences «(<change>)» with identity/direction/region gates;
-  sector, Nvidia and econ codes ({market:sec-…}, {market:us-nvda}, {econ:…}) feed the prose.
-- Π9 extended: cause required for ≥1% index moves, ≥3% hero stock, ≥1.5% sector extremes, on top of
-  Brent ≥2% and 10Y ≥5bp; the reading always cites a news item or declares {news:none}.
-- News: wider keywords, 7 items/feed and 24 total, excerpts to the writer; feed health script added.
-- ADP actuals from the official release (PR Newswire) with FF consensus; forward events of the day
-  are given to the writer for the reading's third sentence.
-- Tests: 163 daily (was 141); full suite has the two pre-existing institutional-PDF errors (present on
-  main@82d16ee too).
+## 2026-12-10 — publication window now 08:40–10:45
+- Collection stays at 08:40; sealing/delivery is allowed until 10:45 (was 08:45). Normal runs are unaffected; the window only absorbs editor corrections. 281 daily tests green in both trees.
+- Updated the deadline, dispatch window, hold messages and the tests that encoded the old five-minute boundary (tight-budget tests now build an explicit five-minute Budget so they still exercise admission logic).
+
+## 2026-12-10 — 08:40 held on a spelled-out bond name
+- The scheduled run built the package, called Sol, needed one correction and then failed the final decode at 08:43:39 (80 s before cutoff): the corrected draft wrote «η απόδοση του αμερικανικού δεκαετούς {market:comm-10y}», but the inline identity gate recognised only «10ετ…». It held with no PDF, as designed.
+- Fixed: the ten-year name now accepts the spelled-out stem «δεκατ…»/«δεκαετ…»; a regression test reproduces the exact production error and passes. 280 daily tests green in both trees.
+
+## 2026-12-09 — full morning simulation passed after fixing the four-page gate
+- Ran the real worker (`daily_attempt.py --attempt-worker`) with a five-minute budget, real sources and the pinned Sol editor: 236.7 s, one correction, 4 pages, `CHECK OK`, `rehearsal_passed`, 63.6 s left. Sealing that same attempt with an 08:43 clock produced exactly one `MEDIA:` line and all receipt hashes verified.
+- The first simulation exposed a real blocker: a corrected four-page draft was rejected by page-indexed section mapping. Fixed to document-order checking; 278 daily tests green in both trees.
+
+## 2026-12-09 — delivery wired; today's issue blocked by editor quota
+- Scheduled success now seals a live release and attaches the PDF; failures print a named hold with no attachment (274 daily tests, one skipped, in production).
+- Today's late run prepared and verified fresh sources (news 19 items to 11:40, ADP NER Pulse 9.0k/16.5k for the week ending 21/11, 7 calendar rows, snapshot 11:40) and produced a 3-page edition that passed every gate; the first delivery attempt failed only on a copy-path bug in the one-off wrapper, not on the edition. The verified PDF was delivered manually with its receipt intact. The pinned editor was rate-limited until about 11:37 and no substitute was used.
+- The 10:21 rehearsal failure `editor or PDF receipt does not match the attempt` was diagnosed: correction artifacts were declared by the editor receipt but not checked by the sealer. Fixed and covered by tests.
+
+## 2026-12-09 — merged preflight deployed; today's edition held
+- Owner approved deployment to the existing no-send preflight only. Installed and byte-verified merged main `751c032855e9543a68681e11c973ccb3a1572a38`; backup and rollback reference in `DECISIONS.md`.
+- Production daily suite: 244 tests run, one skipped, no failures. Scheduler and wrappers unchanged; no report sent. A full run in the prescribed morning window remains unverified.
+- Today's scheduled attempt failed on the pre-existing candidate-directory collision. A separate late review held on a newly reproduced mixed market/news sentence renderer defect; that defect is not fixed by this deployment. No late rehearsal is a live release.
+- An isolated, uncommitted candidate under `/home/hermes/projects/international-markets-inline-review` passes the same recovered Sol draft in the decoder and 250 daily tests (two skipped). It has not been independently reviewed, merged or deployed, and does not demonstrate a full morning-window run.
+
+## 2026-12-07 — production deployed the merged upgrade
+- Merged PR #1 (32ea085) and copied the upgraded areas/ into this tree: 194 daily tests OK.
+- The 08:40 job now always rebuilds from its own snapshot and refuses a snapshot older than 20 minutes;
+  the receipt records snapshot name/time/sha256. News window starts six hours before the last NYSE close.
+- 07/12 08:40 failure cause: editor typed a measurement in free prose and the old writer had no
+  field-targeted correction (reproduced with the same payload).
 
 ## 2026-12-02 — standing 4-page template (Omen reference 02/12/2026)
 - The daily edition is now the 4-page reference layout: p1 cover/watch/US · p2

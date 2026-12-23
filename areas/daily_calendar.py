@@ -552,17 +552,21 @@ def validate_ff_evidence(issue_date: date, packet: dict, *, as_of: datetime | No
     events, ids = [], set()
     for row in _list(packet.get('events'), 'ff events'):
         _record(row, {'id', 'slot', 'impact', 'country', 'name', 'period', 'unit', 'source',
-                      'source_at', 'athens_at'}, {'prior', 'consensus'}, 'ff event')
+                      'source_at', 'athens_at'}, {'prior', 'consensus', 'released'}, 'ff event')
         if row['slot'] not in ('watch.US', 'watch.EU'):
             raise CalendarError('ff event: wrong slot')
-        if row['impact'] not in ('High', 'Medium') or row['country'] not in ('USD', 'EUR', 'GBP'):
-            raise CalendarError('ff event: only high/medium-impact USD/EUR/GBP rows are permitted')
+        if row['impact'] not in ('High', 'Medium') or row['country'] not in (
+                'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'CHF'):
+            raise CalendarError('ff event: only high/medium-impact USD/EUR/GBP/JPY/CNY/CHF rows are permitted')
         if row['id'] in ids:
             raise CalendarError('ff event: duplicate id')
         ids.add(row['id'])
         when = _athens_time(row['athens_at'], 'ff event athens_at')
-        if when.date() != issue_date:
-            raise CalendarError('ff event: time outside the issue day')
+        week_end = issue_date + timedelta(days=4 - issue_date.weekday())
+        if not issue_date <= when.date() <= week_end:
+            raise CalendarError('ff event: time outside the issue week')
+        if 'released' in row and not isinstance(row['released'], bool):
+            raise CalendarError('ff event: released must be a boolean')
         _text(row['name'], 'ff event name')
         src = row['source']
         _record(src, {'publisher', 'url', 'date', 'checked_at', 'excerpt'}, set(), 'ff event source')

@@ -3,7 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 import io
 import json
 from math import isfinite
@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import tempfile
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import daily_market as market
 from make_daily import CASH_CAL, FRED_RATES, RATES_CAL, treasury_url
@@ -48,11 +49,12 @@ def holiday_context(at):
     return labels
 
 
-def futures(inputs, as_of):
+def futures(inputs, as_of, *, issue=None):
     quotes, missing = {}, {}
     for root, calendar in market.FUTURE_CAL.items():
+        effective = issue if (issue is not None and root in market.US_FUTURES) else as_of
         try:
-            cfg = market.contract_spec(root, inputs.get(root), as_of)
+            cfg = market.resolve_contract(root, inputs.get(root), effective)
             quotes[cfg['symbol']] = calendar
         except ValueError as exc:
             missing[root] = str(exc)
@@ -128,6 +130,172 @@ def fetch_jpy_ny(dates, record, at=None):
 
 CBOE_VIX_CSV = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'
 
+# Yahoo occasionally leaves a daily bar empty for the covered session (seen
+# 2026-12-15 on five cash indices). CNBC's exchange-sourced quote carries the
+# previous session close; it is used only for these symbols, only when the
+# quote's own timestamp binds the value to the expected session.
+CNBC_CASH_FALLBACK = {
+    '^GSPC': (('.SPX',), 'S&P 500'),
+    '^IXIC': (('.IXIC',), 'NASDAQ COMPOSITE'),
+    '^DJI': (('.DJI',), 'DOW JONES'),
+    '^GDAXI': (('.GDAXI',), 'DAX'),
+    '^FTSE': (('.FTSE',), 'FTSE 100'),
+    '^STOXX': (('.STOXX',), 'STOXX EUROPE 600'),
+    '^FCHI': (('.FCHI', '.CAC'), 'CAC 40'),
+    '^STOXX50E': (('.STOXX50E',), 'STOXX 50'),
+    '^HSI': (('.HSI',), 'HANG SENG'),
+    '^KS11': (('.KS11',), 'KOSPI'),
+    '^N225': (('.N225',), 'NIKKEI 225'),
+}
+CNBC_QUOTE = ('https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol'
+              '?symbols={}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1')
+
+
+def _cnbc_number(text):
+    try:
+        return market.price(float(str(text).replace(',', '').strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+def _cnbc_quotes(cnbc_symbols: list[str]) -> dict:
+    """One batched plain-urllib call; CNBC's edge answers code 1 to some TLS fingerprints."""
+    import urllib.request
+    request = urllib.request.Request(CNBC_QUOTE.format('|'.join(cnbc_symbols)), headers={
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+                      '(KHTML, like Gecko) Chrome/124 Safari/537.36',
+        'Accept': 'application/json'})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        rows = json.loads(response.read()).get('FormattedQuoteResult', {}).get('FormattedQuote', [])
+    if isinstance(rows, dict):
+        rows = [rows]
+    return {r.get('symbol'): r for r in rows if isinstance(r, dict)}
+
+
+def cnbc_previous_close(symbol: str, missing: list[str], dates: list[str], at,
+                        quotes: dict | None = None):
+    """Fill a missing Yahoo session close from CNBC's exchange-sourced quote.
+
+    Two bound cases only:
+    * the quote's own timestamp is the missing session -> use `last`;
+    * the quote's timestamp is the collection day -> `previous_day_closing`
+      is the last completed session before it.
+    Anything else is rejected; no price is inferred.
+    """
+    if at is None or symbol not in CNBC_CASH_FALLBACK:
+        return {}
+    symbols, token = CNBC_CASH_FALLBACK[symbol]
+    if quotes is None:
+        import time as _time
+        quotes = {}
+        for attempt in range(5):
+            try:
+                quotes = _cnbc_quotes(list(symbols))
+            except (OSError, ValueError, KeyError):
+                quotes = {}
+            if quotes:
+                break
+            _time.sleep(2.0)
+    row = None
+    for cnbc_symbol in symbols:
+        candidate = quotes.get(cnbc_symbol)
+        if (candidate and candidate.get('code') == 0 and candidate.get('source') == 'Exchange'
+                and token.lower() in str(candidate.get('name', '')).lower()):
+            row = candidate
+            break
+    if row is None:
+        return {}
+    try:
+        quote_time = datetime.fromisoformat(str(row['last_time']).replace('Z', '+00:00'))
+    except (KeyError, ValueError):
+        return {}
+    local_day = quote_time.date()
+    collection_day = at.astimezone(quote_time.tzinfo).date()
+    before = [x for x in dates if x < collection_day.isoformat()]
+    previous_session = max(before) if before else None
+    filled = {}
+    for day in missing:
+        expected = date.fromisoformat(day)
+        if local_day == expected:
+            value = _cnbc_number(row.get('last'))
+            field = 'last'
+        elif collection_day == local_day and day == previous_session and expected < local_day:
+            value = _cnbc_number(row.get('previous_day_closing'))
+            field = 'previous_day_closing'
+        else:
+            continue
+        if value is not None:
+            filled[day] = {'close': value, 'provider': 'CNBC', 'symbol': row.get('symbol'),
+                           'field': field, 'quote_time': row.get('last_time')}
+    return filled
+
+
+YAHOO_META_URL = 'https://query1.finance.yahoo.com/v8/finance/chart/{}?range=5d&interval=1d'
+
+
+def yahoo_meta_close(symbol, missing, dates, at, meta=None):
+    """Fill a missing session close from Yahoo's own quote metadata.
+
+    Some Xetra ETFs keep returning null daily bars while the chart metadata
+    still carries the exchange-timestamped last price (regularMarketPrice) and
+    its change against the previous close. Only bound values are used: the
+    quote timestamp must fall on the most recent expected session and after
+    its local close, and the previous close is derived only when the implied
+    percentage change matches the reported one.
+    """
+    if not missing or len(dates) != 2 or at is None or not meta:
+        return {}
+    if meta.get('symbol') != symbol:
+        return {}
+    if meta.get('instrumentType') not in ('ETF', 'EQUITY', 'MUTUALFUND'):
+        return {}
+    try:
+        tzinfo = ZoneInfo(meta['exchangeTimezoneName'])
+        raw_time = meta['regularMarketTime']
+        if isinstance(raw_time, datetime):
+            quote_time = raw_time if raw_time.tzinfo else raw_time.replace(tzinfo=tzinfo)
+            quote_time = quote_time.astimezone(tzinfo)
+        else:
+            quote_time = datetime.fromtimestamp(int(raw_time), tzinfo)
+        price = market.price(float(meta['regularMarketPrice']))
+    except (KeyError, ValueError, TypeError):
+        return {}
+    last_day, prev_day = dates[-1], dates[-2]
+    if quote_time.date().isoformat() != last_day:
+        return {}
+    close_floor = time(17, 30) if str(meta.get('exchangeName', '')).upper() in (
+        'GER', 'XETRA', 'FRA') else time(16, 0)
+    if quote_time.time() < close_floor:
+        return {}
+    filled = {}
+    if last_day in missing:
+        filled[last_day] = {
+            'close': price, 'provider': 'Yahoo', 'symbol': symbol,
+            'field': 'regularMarketPrice', 'quote_time': quote_time.isoformat()}
+    change = meta.get('fulldayChange')
+    if change is None:
+        change = meta.get('regularMarketChange')
+    pct = meta.get('regularMarketChangePercent')
+    if prev_day in missing and change is not None:
+        try:
+            change_value = float(change)
+            previous = market.price(price - change_value)
+        except (TypeError, ValueError):
+            previous = None
+        if previous is not None and previous > 0:
+            consistent = True
+            if pct is not None:
+                try:
+                    implied = (price / previous - 1.0) * 100.0
+                    consistent = abs(implied - float(pct)) <= 0.05
+                except (TypeError, ValueError, ZeroDivisionError):
+                    consistent = False
+            if consistent:
+                filled[prev_day] = {
+                    'close': previous, 'provider': 'Yahoo', 'symbol': symbol,
+                    'field': 'regularMarketPrice-change', 'quote_time': quote_time.isoformat()}
+    return filled
+
 
 def fetch_cboe_vix(dates):
     """Official VIX closes from CBOE's history CSV (DATE MM/DD/YYYY)."""
@@ -176,6 +344,10 @@ def fetch_yahoo(symbol, calendar, dates, *, at=None):
             if meta.get('symbol') != symbol or (calendar in market.FUTURE_CAL.values()
                                                 and meta.get('instrumentType') != 'FUTURE'):
                 raise ValueError('provider symbol or instrument type mismatch')
+            record['_quote_meta'] = {k: meta.get(k) for k in (
+                'symbol', 'instrumentType', 'exchangeName', 'exchangeTimezoneName',
+                'regularMarketTime', 'regularMarketPrice', 'fulldayChange',
+                'regularMarketChange', 'regularMarketChangePercent')}
             obs = {}
             for stamp, row in bars.iterrows():
                 day = stamp.date().isoformat()
@@ -331,7 +503,7 @@ def collect(at, out, contracts, *, symbols=None):
     # collection day: a contract that expires today would otherwise block a
     # morning edition that reports yesterday's close.
     reference = completed('NYSE', at)[-1]
-    target, missing_contracts = futures(contracts, market.iso_day(reference))
+    target, missing_contracts = futures(contracts, market.iso_day(reference), issue=day)
     symbols = (CASH_CAL if symbols is None else symbols) | target
     expected = {cal: completed(cal, at) for cal in sorted(set(symbols.values()) | {RATES_CAL})}
     rate_dates = expected[RATES_CAL]
@@ -340,10 +512,47 @@ def collect(at, out, contracts, *, symbols=None):
         treasury_task = pool.submit(fetch_treasury, start, str(day), rate_dates)
         fred_task = pool.submit(fetch_fred, start, str(day))
         def fetch(symbol):
-            options = {'at': at} if symbol == 'JPY=X' else {}
-            return fetch_yahoo(symbol, symbols[symbol], expected[symbols[symbol]], **options)
+            return fetch_yahoo(symbol, symbols[symbol], expected[symbols[symbol]], at=at)
 
         yahoo = dict(zip(symbols, pool.map(fetch, symbols)))
+        # Sequential, after the parallel Yahoo pass: the CNBC endpoint rate-limits
+        # concurrent hits, so only the symbols Yahoo left short are filled here.
+        import time as _stdlib_time
+        pending = [s for s, r in yahoo.items()
+                   if r.get('missing') and s in CNBC_CASH_FALLBACK]
+        # Xetra ETFs: Yahoo leaves the daily bars null while the chart metadata
+        # still has the timestamped session close; fill from that metadata only.
+        pending_meta = [s for s, r in yahoo.items()
+                        if r.get('missing') and s not in CNBC_CASH_FALLBACK]
+        for symbol in pending_meta:
+            record = yahoo[symbol]
+            dates = record.get('expected') or []
+            filled = yahoo_meta_close(symbol, record['missing'], dates, at,
+                                      meta=record.get('_quote_meta'))
+            for missing_day, fallback in filled.items():
+                record['observations'][missing_day] = {'close': fallback.pop('close')}
+                record.setdefault('fallback', {})[missing_day] = fallback
+            if filled:
+                record['missing'] = sorted(set(dates) - record['observations'].keys())
+                if not record['missing']:
+                    record.update(status='ok')
+                    record.pop('error', None)
+        for symbol in pending:
+            record = yahoo[symbol]
+            dates = record.get('expected') or []
+            # One symbol at a time: CNBC's batched response returns code 1 for
+            # some composite indices even while the single-symbol quote works.
+            filled = cnbc_previous_close(symbol, record['missing'], dates, at)
+            for missing_day, fallback in filled.items():
+                record['observations'][missing_day] = {'close': fallback.pop('close')}
+                record.setdefault('fallback', {})[missing_day] = fallback
+            record['missing'] = sorted(set(dates) - record['observations'].keys())
+            if not record['missing']:
+                record.update(status='ok')
+                record.pop('error', None)
+            _stdlib_time.sleep(0.8)
+        for record in yahoo.values():
+            record.pop('_quote_meta', None)
         treasury, treasury_error = None, None
         try:
             treasury = treasury_task.result()
