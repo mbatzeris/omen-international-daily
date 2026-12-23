@@ -65,6 +65,23 @@ def with_calendar(payload: dict, checked: dict) -> dict:
                          'calendar_rows': calendar_rows,
                          'calendar_date': date.fromisoformat(checked['issue_date']).strftime('%d/%m/%Y'),
                          'calendar_source': calendar_source}
+    # The PDF renders the calendar from forward_rows; when the extras pass did
+    # not supply them, derive them from the reviewed calendar packet so the
+    # section can never vanish silently.
+    if not edition.get('forward_rows') and checked.get('watch'):
+        import daily_extras
+        events = [{'name': event['name'], 'country': event.get('country', ''),
+                   'impact': event.get('impact', ''),
+                   'forecast': metric(event, 'consensus'),
+                   'previous': metric(event, 'prior'),
+                   'date': datetime.fromisoformat(event['athens_at']).date().isoformat(),
+                   'athens_at': event['athens_at']} for event in checked['watch']]
+        fwd_rows, fwd_sources = daily_extras.forward_rows(
+            date.fromisoformat(checked['issue_date']), events)
+        if fwd_rows:
+            edition['forward_rows'] = fwd_rows
+            edition['forward_source'] = 'Πηγές: ' + ' · '.join(
+                dict.fromkeys(src['publisher'] for src in fwd_sources)) + '.'
     # The issuer "previous" packet only replaces econ rows when the payload has
     # no verified econ evidence of its own (daily_extras econ.json).
     if rows and not payload.get('econ_head'):

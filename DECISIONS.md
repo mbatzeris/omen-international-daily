@@ -1,5 +1,9 @@
 # Decisions
 
+## 2026-12-23 — the calendar section can no longer vanish
+
+On 23/12 the edition carried no ΗΜΕΡΟΛΟΓΙΟ although the reviewed calendar packet had Core PCE, Final GDP and BOJ: the PDF builder renders only `forward_rows`, and the extras forward pass had not populated them (the packet supplied `calendar_rows` only). `daily_rehearsal.with_calendar` now derives `forward_rows`/`forward_source` from the reviewed `watch` events when missing, `daily_extras` translates Core PCE, and `build_omen_daily` falls back to `calendar_rows` if `forward_rows` is still empty. Regression test `test_daily_calendar_forward.py`; 307 daily tests OK.
+
 ## 2026-12-23 — editor reliability: sanitize typed measurements, rewrite-all correction rounds
 
 Daily holds came from the Sol writer slipping past prose rules (typed numbers/percentages in `reading`, `us_paras`, `comm_para`; Π9 `{news:none}` despite a covering item). The writer now repairs instead of losing the edition:
