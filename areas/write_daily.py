@@ -1365,55 +1365,72 @@ def main(argv=None, *, progress=None):
         accepted_raw = raw
         try:
             prose = decode_prose(first, moves, event, payload, news, packet, audit)
-        except ValueError as correction:
+        except ValueError as initial_error:
             if a.dry:
                 raise
-            target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
-                             if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
-            if target:
-                keep = satisfied_cause_lines(first, payload) if isinstance(first, dict) else []
-                keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της προηγούμενης '
-                             'απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
-                fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
-                       f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
-                       'Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
-                       '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
-            else:
-                fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
-                       f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
-            first_raw, correction_text = raw, fix
-            prompt = prompt + fix
-            if progress is not None:
-                # Don't buy a second model call with the time left for PDF/replay.
-                progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
-                raw = call_astra(prompt, timeout=progress.budget.timeout(progress.budget.remaining(), reserve=FINAL_RESERVE))
-            else:
-                raw = call_astra(prompt)
-            calls.append(round(time.monotonic() - started, 1))
-            partial = parse_prose(raw)
-            if (isinstance(first, dict) and target and isinstance(partial, dict)
-                    and not any(k in target for k in partial)):
-                # The model answered different fields than the ones the gate named;
-                # ask once more for the targeted fields only before giving up.
-                stricter = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η απάντησή σου δεν περιείχε τα ζητούμενα '
-                            f'πεδία. Απάντησε ΜΟΝΟ με JSON που περιέχει ΜΟΝΟ: {", ".join(target)}. '
-                            f'Συμμόρφωση με τον έλεγχο: {correction}')
-                call_timeout = 1800.0
+            # Up to three correction rounds: fixing one field can expose another
+            # field the same draft got wrong; each round names the field(s) the
+            # gate complained about.
+            correction = initial_error
+            merged = first if not isinstance(first, dict) else dict(first)
+            correction_texts = []
+            first_raw = None
+            for round_no in range(3):
+                target = sorted({f for f in (*TEXT_FIELDS, 'us_paras')
+                                 if re.search(r'\b' + re.escape(f) + r'\b', str(correction))})
+                if target:
+                    keep = (satisfied_cause_lines(merged, payload)
+                            if isinstance(merged, dict) else [])
+                    keep_note = ('\nΔιατήρησε αυτούσιες τις παρακάτω γραμμές αιτίας της '
+                                 'προηγούμενης απάντησης:\n- ' + '\n- '.join(keep)) if keep else ''
+                    fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
+                           f'{correction} Διόρθωσε ΜΟΝΟ τα πεδία: {", ".join(target)}. '
+                           'Μην αφαιρέσεις καμία γραμμή με {news:<id>} ή {news:none}.' + keep_note +
+                           '\nΑπάντησε ΜΟΝΟ με JSON που περιέχει αυτά τα πεδία.')
+                else:
+                    fix = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η προηγούμενη απάντησή σου απορρίφθηκε: '
+                           f'{correction} Απάντησε εκ νέου ΜΟΝΟ με JSON σύμφωνα με τους κανόνες.')
+                correction_texts.append(fix)
+                prompt = prompt + fix
                 if progress is not None:
-                    if progress.budget.remaining() < 30:
-                        raise DeadlineReached('insufficient_time')
-                    call_timeout = progress.budget.timeout(progress.budget.remaining(),
-                                                           reserve=FINAL_RESERVE)
-                raw = call_astra(prompt + stricter, timeout=call_timeout)
+                    # Don't buy another model call with the time left for PDF/replay.
+                    progress.enter('editor_correction', minimum=30, reserve=FINAL_RESERVE)
+                    raw = call_astra(prompt, timeout=progress.budget.timeout(
+                        progress.budget.remaining(), reserve=FINAL_RESERVE))
+                else:
+                    raw = call_astra(prompt)
+                calls.append(round(time.monotonic() - started, 1))
+                if first_raw is None:
+                    first_raw = raw
                 partial = parse_prose(raw)
-            if not isinstance(first, dict):
-                merged = partial if isinstance(partial, dict) else first
-            else:
-                merged = dict(first)
-                if isinstance(partial, dict):
+                if (isinstance(merged, dict) and target and isinstance(partial, dict)
+                        and not any(k in target for k in partial)):
+                    # The model answered different fields than the ones the gate named;
+                    # ask once more for the targeted fields only before giving up.
+                    stricter = ('\n\nΔΙΟΡΘΩΣΗ ΑΠΑΡΑΙΤΗΤΗ: η απάντησή σου δεν περιείχε τα '
+                                f'ζητούμενα πεδία. Απάντησε ΜΟΝΟ με JSON που περιέχει ΜΟΝΟ: '
+                                f'{", ".join(target)}. Συμμόρφωση με τον έλεγχο: {correction}')
+                    call_timeout = 1800.0
+                    if progress is not None:
+                        if progress.budget.remaining() < 30:
+                            raise DeadlineReached('insufficient_time')
+                        call_timeout = progress.budget.timeout(progress.budget.remaining(),
+                                                               reserve=FINAL_RESERVE)
+                    raw = call_astra(prompt + stricter, timeout=call_timeout)
+                    partial = parse_prose(raw)
+                if not isinstance(merged, dict):
+                    merged = partial if isinstance(partial, dict) else merged
+                elif isinstance(partial, dict):
                     merged.update({k: v for k, v in partial.items() if k in target or not target})
-            prose = decode_prose(merged, moves, event, payload, news, packet, audit)
-            accepted_raw = json.dumps(merged, ensure_ascii=False)
+                try:
+                    prose = decode_prose(merged, moves, event, payload, news, packet, audit)
+                    accepted_raw = json.dumps(merged, ensure_ascii=False)
+                    break
+                except ValueError as nxt:
+                    correction = nxt
+            else:
+                raise correction
+            correction_text = '\n'.join(correction_texts)
     except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
         if progress is not None and isinstance(exc, subprocess.TimeoutExpired):
             raise  # Do not log the long prompt embedded in TimeoutExpired.cmd.
