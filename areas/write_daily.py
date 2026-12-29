@@ -25,8 +25,10 @@ from unicodedata import combining, normalize
 
 if __package__:
     from . import overnight as overnight_rule
+    from . import daily_freshness as freshness
 else:
     import overnight as overnight_rule
+    import daily_freshness as freshness
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'outputs'
@@ -132,6 +134,12 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   κωδικούς {market:…} με το όνομα του μέσου αμέσως πριν, από: δείκτες της συνεδρίασης, {market:comm-brent},
   {market:comm-10y}, κωδικούς futures (fut-…) και Ασίας (asia-…). Η παλιά μορφή «κωδικός — σχόλιο»
   γίνεται επίσης δεκτή. Μη γράψεις άλλον αριθμό. Ονόματα όπως S&P 500 δεν είναι μετρήσεις.
+- Μετά από αργία ή κενό συνεδριάσεων, ο τίτλος προτάσσει το πραγματικά νεότερο διαθέσιμο στοιχείο
+  (ενδοσυνεδριακά futures/Ασία της ημέρας έκδοσης), όχι παλαιότερο κλείσιμο ως νέα είδηση. Κλείσιμο
+  προηγούμενης συνεδρίασης αναφέρεται μόνο με τη ρητή ημερομηνία και την περιοχή του· μην το δίνεις
+  ως σημερινή κίνηση. Τα ενδοσυνεδριακά μένουν ενδοσυνεδριακά και δεν παρουσιάζονται ως κλείσιμο.
+  Ο κανόνας ισχύει και για τις «Μισές συνεδριάσεις» που σημειώνει το δελτίο. Οι υποχρεωτικοί έλεγχοι
+  αιτίας Π9 παραμένουν σε ισχύ για κάθε κίνηση που ξεπερνά τα όριά τους, και στον τίτλο.
 - Νυχτερινές κινήσεις (futures, Ασία): κωδικοί {market:fut-es}, {market:fut-nq}, {market:fut-ym},
   {market:asia-nikkei}, {market:asia-kospi}, {market:asia-hsi}. Γράψε το όνομα αμέσως πριν τον κωδικό.
   Επιτρέπονται στον τίτλο, στην «ανάγνωση» και στο πεδίο overnight — ΠΟΤΕ στα us_paras, eu_para,
@@ -795,6 +803,10 @@ def facts_from(payload: dict, moves: dict[str, str]) -> str:
                 detail += f' · ημέρα {change}'
             lines.append(f'{name}: {detail}')
         lines.extend(f'{ref}: {clause}' for ref, clause in comm_refs.items())
+    freshness_block = freshness.prompt_block(payload)
+    if freshness_block:
+        lines.append('\nΦΡΕΣΚΟΤΗΤΑ / ΗΜΕΡΟΜΗΝΙΕΣ / ΑΣΙΑ:')
+        lines.append(freshness_block)
     return '\n'.join(lines)
 
 
@@ -845,6 +857,7 @@ def editorial_brief(payload: dict, moves: dict[str, str], packet: dict) -> dict:
                         'status': news_review_status(packet),
                         'verified_count': len(news)},
         'triggered_moves': conditions,
+        'freshness': freshness.brief_freshness(payload),
         'verified_news': news,
         'scheduled_events': scheduled,
         'market_moves': [{'code': code, 'clause': clause} for code, clause in moves.items()],
@@ -1636,6 +1649,10 @@ def validate_editorial(prose: dict, moves: dict[str, str], event: str,
                 _add_field_error(errors, field,
                                  'absence wording is forbidden; news review stays internal (Π2)')
     if payload is not None:
+        try:
+            freshness.check_headline_freshness(prose.get('headline', ''), payload)
+        except ValueError as exc:
+            _merge_exception(errors, exc, 'headline')
         for check in (lambda: check_comm_section(prose, payload, moves),
                       lambda: check_day_low(prose, payload),
                       lambda: check_cause(prose, payload, packet, audit, allow_none_despite)):

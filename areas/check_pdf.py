@@ -190,6 +190,43 @@ def _pct_text(value) -> str:
     return f"{'−' if number < 0 else '+'}{abs(number):.2f}%".replace('.', ',')
 
 
+def cover_kicker_failures(payload: dict) -> list[str]:
+    """Semantic cover check: mixed regional venue dates must appear on the cover.
+
+    A payload/PDF pair can be mutually consistent yet still print a misleading
+    cover such as «ΕΥΡΩΠΗ 23/12» when European rows are dated both 23/12 and
+    24/12. This gate checks the frozen venue_dates independently of the PDF.
+    """
+    kicker = _norm(payload.get('kicker') or '')
+    venue_dates = payload.get('venue_dates')
+    if not kicker or not isinstance(venue_dates, dict):
+        return []
+    fails = []
+    groups = {
+        'ΗΠΑ': ('^GSPC', '^IXIC', '^DJI', '^VIX'),
+        'ΕΥΡΩΠΗ': ('^STOXX50E', '^GDAXI', '^FCHI', '^FTSE'),
+    }
+    segments = [seg.strip() for seg in kicker.split('·')]
+    for region, symbols in groups.items():
+        expected = set()
+        for symbol in symbols:
+            row = venue_dates.get(symbol)
+            raw_date = row.get('date') if isinstance(row, dict) else None
+            if isinstance(raw_date, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_date):
+                expected.add(f'{raw_date[8:10]}/{raw_date[5:7]}')
+        if not expected:
+            continue
+        segment = next((seg for seg in segments if seg.startswith(region + ' ')), '')
+        present = set(re.findall(r'\b\d{2}/\d{2}\b', segment))
+        missing = sorted(expected - present)
+        if not segment:
+            fails.append(f'cover kicker missing {region} regional date')
+        elif missing:
+            fails.append(
+                f'cover kicker {region} omits venue date(s) {", ".join(missing)}: {segment!r}')
+    return fails
+
+
 def semantic_failures(doc, payload: dict) -> list[str]:
     """Check the rendered PDF against the frozen payload's semantic content."""
     fails = []
@@ -239,6 +276,8 @@ def semantic_failures(doc, payload: dict) -> list[str]:
             fails.append(f'date mismatch: PDF title lacks issue date {greek_date}')
     require('compile_line', payload.get('compile_line'))
     require('kicker', payload.get('kicker'))
+    for message in cover_kicker_failures(payload):
+        fails.append(message)
     require('masthead_date', payload.get('masthead_date'))
     require('data_line', payload.get('data_line'))
 

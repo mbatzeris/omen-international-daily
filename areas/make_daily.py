@@ -23,9 +23,11 @@ from concurrent.futures import ThreadPoolExecutor
 if __package__:
     from . import daily_market as market
     from . import overnight as overnight_rule
+    from . import daily_freshness as freshness
 else:
     import daily_market as market
     import overnight as overnight_rule
+    import daily_freshness as freshness
 
 MarketDataError = market.MarketDataError
 closes = market.closes
@@ -470,7 +472,12 @@ def _index_labels(evidence):
                 for t in us_symbols}
     eu_names = {t: names[t] + ('' if eu_uniform else f' ({short_day(eu_dates[t])})')
                 for t in eu_symbols}
-    kicker = f'ΗΠΑ {day} · ΕΥΡΩΠΗ {eu_day}'
+
+    def cover_dates(rows):
+        ordered = sorted(set(rows.values()))
+        return '+'.join(short_day(item) for item in ordered)
+
+    kicker = f'ΗΠΑ {cover_dates(us_dates)} · ΕΥΡΩΠΗ {cover_dates(eu_dates)}'
     if closed:
         kicker += ' · ΑΡΓΙΑ ΗΠΑ ' + short_day(closed['date'])
     return us_header, eu_header, kicker, us_names, eu_names
@@ -538,13 +545,16 @@ def build_payload(evidence, inputs):
     for t in ('^STOXX50E', '^GDAXI', '^FCHI', '^FTSE'):
         rows.append([eu_names[t], n(i(t)), p(d(t)), ytd(t)])
     groups = [0, 5]
-    asia_closed = [(t, name, snapshots[t]) for t, name in ASIA
-                   if t in snapshots and snapshots[t]['status'] == 'closed']
+    asia_cov = freshness.asia_coverage(snapshots, issue, cutoff)
+    asia_items = asia_cov['items']
+    asia_closed = asia_cov['closed']
+    asia_live = asia_cov['live']
     if asia_closed:
         groups.append(len(rows))
         rows.append(['ΑΣΙΑ · ΚΛΕΙΣΙΜΟ ' + short_day(issue), '', '', ''])
-        rows += [[name, n(obs['value']), p(pct(obs['value'], obs['prev'])), ytd_display(t, {'close': obs['value']}, bases)]
-                 for t, name, obs in asia_closed]
+        rows += [[item['name'], n(item['value']), p(item['pct']),
+                  ytd_display(item['symbol'], {'close': item['value']}, bases)]
+                 for item in asia_closed]
 
     comm_rows = [['ΠΕΤΡΕΛΑΙΟ · ΣΥΜΒΟΛΑΙΑ ($/ΒΑΡΕΛΙ)', '', '', '']]
     for t, name in COMM[:2]:
@@ -592,8 +602,7 @@ def build_payload(evidence, inputs):
         low, prior_close = session['^GSPC']['low'], session['^GSPC']['prev']
         spx_day_low = {'value': low, 'prior_close': prior_close,
                        'pct': pct(low, prior_close)}
-    watch = [snapshot_watch(name, snapshots[t]) for t, name in ASIA
-             if t in snapshots and snapshots[t]['status'] == 'live']
+    watch = [snapshot_watch(item['name'], snapshots[item['symbol']]) for item in asia_live]
     watch += [snapshot_watch(f'{name} ({tag})', snapshots[t])
               for t, name in market.US_FUTURES.items() if t in snapshots
               for tag in [snapshots[t]['symbol'].split('.')[0]]]
@@ -602,10 +611,13 @@ def build_payload(evidence, inputs):
 
     overnight = []
     quote_names = dict(ASIA) | market.US_FUTURES
+    valid_asia = {item['symbol'] for item in asia_items}
     for ticker, code in OVERNIGHT_CODES.items():
         obs = snapshots.get(ticker)
         if (not obs or obs.get('status') not in ('live', 'closed')
                 or obs.get('value') is None or obs.get('prev') is None):
+            continue
+        if ticker in freshness.ASIA_BY_SYMBOL and ticker not in valid_asia:
             continue
         quoted = market.timestamp(obs['quote']['time']).astimezone(market.ATHENS)
         age = max(0.0, (cutoff - quoted).total_seconds() / 60)
@@ -720,11 +732,8 @@ def build_payload(evidence, inputs):
         'sector_eu_source': 'Yahoo Finance, ETF κλάδων iShares STOXX Europe 600 (Xetra). Τα ETF είναι προσέγγιση '
                             'των κλαδικών δεικτών.',
         'asia_present': bool(asia_closed),
-        'asia_para': ('Στην Ασία, ' + ', '.join(
-            f'{name} {p(pct(obs["value"], obs["prev"]))} στις {n(obs["value"])}'
-            for t, name, obs in asia_closed[:-1]) + f' και {asia_closed[-1][1]} '
-            f'{p(pct(asia_closed[-1][2]["value"], asia_closed[-1][2]["prev"]))} στις '
-            f'{n(asia_closed[-1][2]["value"])}.') if asia_closed else '',
+        'asia_items': asia_items,
+        'asia_para': freshness.asia_paragraph(asia_items),
     }
     if venue_dated:
         payload['cash_dates'] = {'us': day, 'eu': eu_day}
@@ -734,7 +743,7 @@ def build_payload(evidence, inputs):
         payload['venue_dates']['RATES'] = {
             'date': rates['date'], 'prev_date': rates['prev_date'],
             'session_date': rates.get('session_date', rates['date'])}
-        payload['kicker'] = dated_kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_closed else '')
+        payload['kicker'] = dated_kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_items else '')
         payload['comm_close_label'], payload['comm_prev_label'] = 'Κλείσιμο', 'Προηγ.'
         fx_label = 'FX 16:00 Νέας Υόρκης'
         payload['comm_source'] = f'Yahoo Finance (συμβόλαια, συνάλλαγμα· {fx_label}) · U.S. Treasury (αποδόσεις).'
@@ -758,14 +767,24 @@ def build_payload(evidence, inputs):
 
         payload['data_line'] = (f'Κλεισίματα: ΗΠΑ {date_summary(("^GSPC", "^IXIC", "^DJI", "^VIX"))} · '
                                 f'Ευρώπη {date_summary(("^STOXX50E", "^GDAXI", "^FCHI", "^FTSE"))}.')
-        if asia_closed:
-            payload['data_line'] += f' Ασία: κλείσιμο {short_day(issue)}.'
+        if asia_items:
+            payload['data_line'] += ' ' + freshness.asia_data_note(asia_items, issue)
         if any(t in snapshots and snapshots[t]['status'] == 'live' for t in market.US_FUTURES):
             payload['data_line'] += ' Futures: τιμή και ώρα λήψης στη ζώνη παρακολούθησης.'
         payload['data_line'] += ' Οι μεταβολές αφορούν τις αναγραφόμενες συνεδριάσεις.'
         eu_sector_day = next(iter(eu.values()))['date'] if eu else eu_day
         payload['sector_eu_caption'] = (f'Κλάδοι STOXX Europe 600 — μεταβολή '
                                         f'{short_day(eu_sector_day)}' if eu else '')
+    half_note = freshness.half_day_note(payload)
+    if half_note:
+        payload['data_line'] += ' ' + half_note
+    payload['half_days'] = freshness.half_days(payload)
+    fresh_assessment = freshness.assess_payload(payload)
+    if fresh_assessment['holiday_gap']:
+        fresh_lead = freshness.fresh_headline(payload)
+        if fresh_lead:
+            payload['headline'] = fresh_lead
+    payload['freshness'] = freshness.payload_summary(payload)
     return payload
 
 
@@ -999,6 +1018,7 @@ def _validate_display(payload, evidence):
     day, issue = evidence['session_day'], evidence['issue_day']
     session, eu, rates = evidence['session'], evidence['eu_sectors'], evidence['rates']
     snapshots, oas_data = evidence['snapshots'], evidence['oas']
+    cutoff = market.timestamp(evidence['collected_at']).astimezone(market.ATHENS)
     venue_dated = evidence.get('venue_dated') is True
     us, europe, kicker, us_names, eu_names = _index_labels(evidence)
     columns = ('Κλείσιμο', 'Προηγ.') if venue_dated else (
@@ -1010,7 +1030,17 @@ def _validate_display(payload, evidence):
             (session['JPY=X'].get('fx_cut') == market.JPY_NY_CUT and
              'FX 16:00 Νέας Υόρκης' not in payload['comm_source'])):
         raise MarketDataError('displayed USD/JPY cutoff does not match evidence')
-    asia = [(t, name) for t, name in ASIA if snapshots.get(t, {}).get('status') == 'closed']
+    asia_cov = freshness.asia_coverage(snapshots, issue, cutoff)
+    asia_items = asia_cov['items']
+    asia = [(item['symbol'], item['name']) for item in asia_cov['closed']]
+    if 'asia_items' in payload:
+        if payload.get('asia_items') != asia_items:
+            raise MarketDataError('Asia observations do not match validated same-day snapshots')
+    elif asia_items:
+        raise MarketDataError('Asia observations do not match validated same-day snapshots')
+    expected_asia_para = freshness.asia_paragraph(asia_items)
+    if payload.get('asia_para') != expected_asia_para and (asia_items or payload.get('asia_para')):
+        raise MarketDataError('Asia paragraph does not match validated observations')
     if venue_dated and payload.get('cash_dates') != {'us': day, 'eu': evidence['eu_day']}:
         raise MarketDataError('display regional dates or holiday do not match evidence')
     if venue_dated:
@@ -1023,10 +1053,17 @@ def _validate_display(payload, evidence):
         if (('venue_dates' in evidence or 'venue_dates' in payload)
                 and payload.get('venue_dates') != expected_venue_dates):
             raise MarketDataError('display venue dates do not match evidence')
-    if venue_dated and payload.get('kicker') != kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia else ''):
+    if venue_dated and payload.get('kicker') != kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_items else ''):
         raise MarketDataError('display regional dates or holiday do not match evidence')
     if payload['asia_present'] is not bool(asia):
         raise MarketDataError('incorrect Asia presence flag')
+    expected_half = freshness.half_days(payload)
+    if 'half_days' in payload:
+        if payload.get('half_days') != expected_half:
+            raise MarketDataError('half-day annotations do not match the exchange calendar')
+        half_note = freshness.half_day_note(payload)
+        if half_note and half_note not in payload.get('data_line', ''):
+            raise MarketDataError('half-day annotation missing from data line')
     names = [us, *[us_names[x[0]] for x in INDICES[:4]], europe,
              *[eu_names[x[0]] for x in INDICES[4:]]]
     if asia:
@@ -1193,9 +1230,13 @@ def _validate_cover(payload, session, rates, tags, snapshots, bases):
     _shown_change(move, session['CL'], 'tile WTI daily')
 
     watch = list(payload['watch'])
+    accepted_live = {item['symbol'] for item in payload.get('asia_items') or []
+                     if item.get('status') == 'live'}
     for t, name in ASIA + list(market.US_FUTURES.items()):
         row = snapshots.get(t)
         if not row or row['status'] != 'live':
+            continue
+        if t in freshness.ASIA_BY_SYMBOL and t not in accepted_live:
             continue
         label, body = watch.pop(0)
         expected = name + (f' ({row["symbol"].split(".")[0]})' if t in market.US_FUTURES else '') + ':'
