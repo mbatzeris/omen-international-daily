@@ -54,7 +54,10 @@ class DailyRehearsal(unittest.TestCase):
                                       'Ο Dow {market:us-dow} ενισχύθηκε.'],
                             eu_head='Η εικόνα στην Ευρώπη', eu_para='Ο DAX {market:eu-dax} κινήθηκε ανοδικά.',
                             comm_head='Η εικόνα στα εμπορεύματα', comm_para='Το πετρέλαιο κινήθηκε ανοδικά.',
-                            overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+                            overnight='\n'.join(
+                                f'{{market:{row["code"]}}}'
+                                for row in (write_daily.overnight_selection(payload)['required']
+                                            or write_daily.overnight_selection(payload)['observed'])))
             def pick(c):
                 return (c['declaration'] if write_daily.mentions(c['declaration'], c['names'])
                         else c['names'][0])

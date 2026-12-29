@@ -22,8 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 if __package__:
     from . import daily_market as market
+    from . import overnight as overnight_rule
 else:
     import daily_market as market
+    import overnight as overnight_rule
 
 MarketDataError = market.MarketDataError
 closes = market.closes
@@ -602,16 +604,20 @@ def build_payload(evidence, inputs):
     quote_names = dict(ASIA) | market.US_FUTURES
     for ticker, code in OVERNIGHT_CODES.items():
         obs = snapshots.get(ticker)
-        if not obs or obs.get('status') != 'live' or obs.get('value') is None or obs.get('prev') is None:
+        if (not obs or obs.get('status') not in ('live', 'closed')
+                or obs.get('value') is None or obs.get('prev') is None):
             continue
         quoted = market.timestamp(obs['quote']['time']).astimezone(market.ATHENS)
         age = max(0.0, (cutoff - quoted).total_seconds() / 60)
         if ticker not in quote_names:
             continue
         overnight.append({'code': code, 'label': quote_names[ticker],
-                          'value': obs['value'], 'pct': round(pct(obs['value'], obs['prev']), 2),
+                          'value': obs['value'], 'prev': obs['prev'],
+                          'pct': round(pct(obs['value'], obs['prev']), 2),
                           'time': quoted.strftime('%H:%M'), 'status': obs['status'],
                           'age_min': round(age, 1)})
+    # Deterministic pre-writing selection (A3): Asia >=1%, ES/YM >=0.5%, NQ >=0.6%.
+    overnight_movers = overnight_rule.select({'overnight': overnight})['required']
 
     econ = inputs.get('econ', [])
     econ_block = extras.get('econ')
@@ -664,6 +670,11 @@ def build_payload(evidence, inputs):
         ],
         'watch': watch,
         'overnight': overnight,
+        'overnight_movers': [{'code': row['code'], 'label': row['label'], 'pct': row['pct'],
+                             'time': row.get('time'), 'status': row.get('status'),
+                             'age_min': row.get('age_min', 0),
+                             'threshold': row.get('threshold')}
+                            for row in overnight_movers],
         'us_head': 'Οι δείκτες της Wall Street',
         'us_paras': [
             f'Ο S&P 500 έκλεισε στις {n(spx_level)} μονάδες ({p(spx)}), ο Nasdaq στις {n(i("^IXIC"))} ({p(ndq)}) '

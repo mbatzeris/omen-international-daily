@@ -37,6 +37,9 @@ def declared_reading(payload: dict, reading: str) -> str:
 
 
 def fixture_draft(payload: dict) -> dict:
+    selection = write_daily.overnight_selection(payload)
+    rows = selection['required'] or selection['observed']
+    overnight = '\n'.join(f'{{market:{row["code"]}}}' for row in rows)
     return {
         'headline': '{market:us-spx} — μεικτή εικόνα στη Wall Street',
         'reading': declared_reading(payload, 'Οι δείκτες δεν κινήθηκαν μαζί.\n{news:none}'),
@@ -47,7 +50,7 @@ def fixture_draft(payload: dict) -> dict:
         'eu_para': 'Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.',
         'comm_head': 'Άνοδος στο πετρέλαιο',
         'comm_para': 'Οι τιμές του αργού κινήθηκαν ανοδικά.',
-        'overnight': 'Χωρίς σημαντικές νυχτερινές κινήσεις.',
+        'overnight': overnight,
     }
 
 
@@ -90,7 +93,7 @@ def draft(**changes):
         'eu_para': 'Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.',
         'comm_head': 'Ήπια άνοδος στο πετρέλαιο',
         'comm_para': 'Το Brent {market:comm-brent} ενισχύθηκε.',
-        'overnight': 'Χωρίς σημαντικές νυχτερινές κινήσεις.',
+        'overnight': '',
     }
     out.update(changes)
     return out
