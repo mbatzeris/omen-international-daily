@@ -20,8 +20,7 @@ _ATTEMPTS_ROOT = Path(os.environ.get(
     '/home/hermes/projects/international-markets-release-review/work/edition-attempts'))
 _A4_28_ARCHIVE = Path(os.environ.get(
     'OMEN_A4_ARCHIVE_DIR',
-    '/home/hermes/projects/omen-international-v2/work/'
-    'daily-v2-shadow/runner/work/daily-v2/2026-12-28/inputs'))
+    str(Path(__file__).resolve().parent.parent / 'work' / 'archives' / 'a4-dec28')))
 ARCHIVES = {
     '14': _ATTEMPTS_ROOT / 'review-xbmb3qqo/inputs/2026-12-14',
     '21': _ATTEMPTS_ROOT / 'review-nyif7g_g/inputs/2026-12-21',
@@ -37,21 +36,23 @@ def row(code, label, pct, *, status='live', time='08:30', age_min=10):
 
 
 def base_payload(overnight_rows):
+    # A normal weekday keeps A3 gate tests independent of A4's post-holiday
+    # headline freshness rule (which is covered in test_daily_a4_freshness.py).
     return {
-        'issue_date': '2026-12-28', 'report_date': '2026-12-24',
-        'cash_dates': {'us': '2026-12-24', 'eu': '2026-12-24'},
+        'issue_date': '2026-12-04', 'report_date': '2026-12-03',
+        'cash_dates': {'us': '2026-12-03', 'eu': '2026-12-03'},
         'index_rows': [
-            ['ΗΠΑ · ΚΛΕΙΣΙΜΟ 24/12', '', '', ''],
+            ['ΗΠΑ · ΚΛΕΙΣΙΜΟ 03/12', '', '', ''],
             ['S&P 500', '7.430,93', '+0,10%', '+1,00%'],
             ['Nasdaq Composite', '25.000,00', '+0,10%', '+1,00%'],
             ['Dow Jones', '50.000,00', '+0,10%', '+1,00%'],
             ['VIX', '17,00', '+0,10%', '—'],
-            ['ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ 24/12', '', '', ''],
+            ['ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ 03/12', '', '', ''],
             ['Euro STOXX 50', '6.000,00', '+0,10%', '+1,00%'],
         ],
         'comm_rows': [
             ['ΕΜΠΟΡΕΥΜΑΤΑ', '', '', ''],
-            ['Brent (BZG27)', '94,00 $ (24/12)', '93,50 $ (23/12)', '+0,10%'],
+            ['Brent (BZG27)', '94,00 $ (03/12)', '93,50 $ (02/12)', '+0,10%'],
         ],
         'sectors_us': [], 'sectors_eu': [], 'econ': [],
         'overnight': overnight_rows,
