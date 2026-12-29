@@ -23,6 +23,11 @@ from datetime import date
 from pathlib import Path
 from unicodedata import combining, normalize
 
+if __package__:
+    from . import overnight as overnight_rule
+else:
+    import overnight as overnight_rule
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'outputs'
 PDF_PY = '/home/hermes/projects/morning-briefing/.venv/bin/python'
@@ -131,6 +136,13 @@ RULES = r"""Κανόνες σύνθεσης (υποχρεωτικοί):
   {market:asia-nikkei}, {market:asia-kospi}, {market:asia-hsi}. Γράψε το όνομα αμέσως πριν τον κωδικό.
   Επιτρέπονται στον τίτλο, στην «ανάγνωση» και στο πεδίο overnight — ΠΟΤΕ στα us_paras, eu_para,
   comm_para (είναι άλλη συνεδρίαση). Η ώρα λήψης εμφανίζεται αυτόματα.
+- Η επιλογή των νυχτερινών κινήσεων έχει γίνει από τα δεδομένα πριν από εσένα: Ασία ≥1%, ES/YM ≥0,5%,
+  NQ ≥0,6%. Το FACT SHEET γράφει ποιες είναι «ΥΠΟΧΡΕΩΤΙΚΕΣ». Κάθε υποχρεωτική κίνηση γράφεται
+  υποχρεωτικά μία φορά στο πεδίο overnight με το όνομα και τον κωδικό της {market:...}. Αν δεν
+  υπάρχει υποχρεωτική αλλά υπάρχουν μετρημένες τιμές, δώσε σύντομη πραγματική εικόνα μόνο με τις
+  διαθέσιμες μετρήσεις και τους κωδικούς τους. Αν δεν υπάρχουν μετρήσεις, μη συμπεράνεις ηρεμία ή
+  απουσία κίνησης· άσε το πεδίο overnight κενό. Μη χαρακτηρίζεις τη νύχτα ως ήρεμη ή ως απουσία
+  κίνησης. Η επιλογή αυτή δεν αντικαθιστά ούτε χαλαρώνει τα χωριστά όρια Π9.
 - Σε παράγραφο, αν χρειάζεται μέτρηση, βάλε τον κωδικό μόνο του σε χωριστή γραμμή, χωρίς τελεία
   (στο JSON χρησιμοποίησε \n ως διαχωριστικό). Θα αποδοθεί ως αυτοτελής πρόταση. Στις ΗΠΑ και
   στην Ευρώπη χρησιμοποίησε μόνο τους κωδικούς της αντίστοιχης αγοράς. Οι τίτλοι ενοτήτων
@@ -232,15 +244,17 @@ FACT SHEET
 ΓΕΓΟΝΟΤΑ ΤΗΣ ΗΜΕΡΑΣ (για την τρίτη πρόταση της ανάγνωσης· χωρίς ώρα στο κείμενο):
 {forward}
 
-Πριν γράψεις, κατάταξε τις κινήσεις κατά σημασία για τον αναγνώστη στις 08:00: (1) νυχτερινές
-κινήσεις (futures ≥1%, Ασία ≥2%), (2) δείκτες ≥1%, (3) κλάδοι ≥1,5%, (4) Brent/10ετές/χρυσός/δολάριο.
-Η «ανάγνωση» ξεκινά από το (1) αν υπάρχει. Για κάθε κίνηση ψάξε αιτία στο NEWS block.
+Πριν γράψεις, κατάταξε τις κινήσεις κατά σημασία για τον αναγνώστη στις 08:00: (1) υποχρεωτικές
+νυχτερινές κινήσεις από τη λίστα επιλογής (Ασία ≥1%, ES/YM ≥0,5%, NQ ≥0,6%), (2) δείκτες ≥1%,
+(3) κλάδοι ≥1,5%, (4) Brent/10ετές/χρυσός/δολάριο. Η «ανάγνωση» ξεκινά από το (1) αν υπάρχει
+υποχρεωτική κίνηση ή από τα μετρημένα δεδομένα που δίνει το FACT SHEET. Για κάθε κίνηση ψάξε αιτία
+στο NEWS block μόνο όταν ενεργοποιείται ξεχωριστός κανόνας Π9· μην προσθέτεις αυτόματα πηγή.
 
 Σχήμα απάντησης (strings και λίστα δύο strings στο us_paras):
 {{
  "headline": "ελληνική πρόταση 8–14 λέξεων, με 1–2 κωδικούς (ή παλιά μορφή {{market:κωδικός}} — σχόλιο)",
  "reading": "3 προτάσεις: τι έγινε, γιατί (με κωδικό {{news:<id>}}), τι σημαίνει για τη σημερινή συνεδρίαση",
- "overnight": "2 προτάσεις: τι έγινε τη νύχτα (futures, Ασία) και γιατί, με {{news:<id>}}· αν δεν υπάρχει κίνηση ≥1% (futures) ή ≥2% (Ασία): «Χωρίς σημαντικές νυχτερινές κινήσεις.»",
+ "overnight": "σύντομο κείμενο μόνο με πραγματικές μετρήσεις από το FACT SHEET· κάθε υποχρεωτική κίνηση μία φορά με όνομα και {{market:<κωδικός>}}· αν δεν υπάρχει υποχρεωτική αλλά υπάρχουν μετρήσεις, σύντομη πραγματική εικόνα· αν δεν υπάρχουν μετρήσεις, κενό κείμενο",
  "us_head": "τίτλος ενότητας ΗΠΑ, όχι ίδιος με το headline",
  "us_paras": ["παράγραφος 1, 3-4 προτάσεις", "παράγραφος 2, 3-4 προτάσεις"],
  "eu_head": "τίτλος ενότητας Ευρώπης",
@@ -421,15 +435,39 @@ INLINE_NAMES = {
 }
 
 
+def overnight_selection(payload: dict) -> dict:
+    """A3 deterministic overnight API (also reusable by A4).
+
+    Returns ``observed`` measured rows, ``required`` rows that cross the
+    pre-writing thresholds (Asia >=1%, ES/YM >=0.5%, NQ >=0.6%), their stable
+    codes, missing codes, thresholds and a deterministic ``picture`` rendered
+    from measured rows only.  Never infers a quiet session from missing data.
+    """
+    data = overnight_rule.select(payload or {})
+    moves = overnight_moves(payload)
+    picture_rows = data['required'] or data['observed']
+    clauses = [moves[f"{{market:{row['code']}}}"] for row in picture_rows
+               if f"{{market:{row['code']}}}" in moves]
+    picture = ' '.join(clause.rstrip('.') + '.' for clause in clauses)
+    return {**data,
+            'observed_codes': [row['code'] for row in data['observed']],
+            'required_codes': [row['code'] for row in data['required']],
+            'picture': picture}
+
+
+def overnight_required(payload: dict) -> list[dict]:
+    """Rows that must be rendered once in the overnight field (stable order)."""
+    return overnight_selection(payload)['required']
+
+
 def overnight_moves(payload: dict) -> dict[str, str]:
-    """Full clauses for the overnight codes (futures, Asia), always carrying the quote time."""
+    """Full clauses for the observed overnight codes (futures, Asia)."""
     out = {}
-    for row in payload.get('overnight') or []:
-        code, pct = row.get('code'), row.get('pct')
+    for row in overnight_rule.select(payload or {})['observed']:
+        code, pct = row['code'], row['pct']
         subject = OVERNIGHT_SUBJECTS.get(code)
-        if not subject or pct is None or not row.get('time'):
-            continue
-        if abs(float(row.get('age_min') or 0)) > OVERNIGHT_MAX_AGE:
+        if (not subject or pct is None
+                or (not row.get('time') and not row.get('from_index_rows'))):
             continue
         value = float(pct)
         plural = subject[1]
@@ -441,18 +479,19 @@ def overnight_moves(payload: dict) -> dict[str, str]:
                 verb = ('ενισχύονταν' if plural else 'ενισχυόταν') if live else ('ενισχύθηκαν' if plural else 'ενισχύθηκε')
             else:
                 verb = ('υποχωρούσαν' if plural else 'υποχωρούσε') if live else ('υποχώρησαν' if plural else 'υποχώρησε')
-            phrase = f'{verb} κατά {greek_number(abs(value))}% ({row["time"]})'
+            when = f' ({row["time"]})' if row.get('time') else ''
+            phrase = f'{verb} κατά {greek_number(abs(value))}%{when}'
         out[f'{{market:{code}}}'] = f'{subject[0]} {phrase}'
     return out
 
 
 def overnight_shorts(payload: dict) -> dict[str, str]:
     out = {}
-    for row in payload.get('overnight') or []:
-        code, pct = row.get('code'), row.get('pct')
-        if code in OVERNIGHT_SUBJECTS and pct is not None and row.get('time'):
-            if abs(float(row.get('age_min') or 0)) <= OVERNIGHT_MAX_AGE:
-                out[f'{{market:{code}}}'] = greek_percent(float(pct))
+    for row in overnight_rule.select(payload or {})['observed']:
+        code, pct = row['code'], row['pct']
+        if (code in OVERNIGHT_SUBJECTS and pct is not None
+                and (row.get('time') or row.get('from_index_rows'))):
+            out[f'{{market:{code}}}'] = greek_percent(float(pct))
     return out
 
 
@@ -713,6 +752,21 @@ def facts_from(payload: dict, moves: dict[str, str]) -> str:
     lines = [f'{ref}: {clause}' for ref, clause in moves.items() if ref not in comm_refs]
     if dates:
         lines.insert(0, f"ΗΠΑ: τελευταία συνεδρίαση {dates['us']}. Ευρώπη: τελευταία συνεδρίαση {dates['eu']}. Μην τις περιγράφεις ως κοινή ημερομηνία.")
+    selection = overnight_selection(payload)
+    if selection['required']:
+        lines.append('\nΝΥΧΤΕΡΙΝΕΣ ΚΙΝΗΣΕΙΣ — ΥΠΟΧΡΕΩΤΙΚΕΣ (Ασία ≥1%, ES/YM ≥0,5%, NQ ≥0,6%)· '
+                     'γράψε κάθε μία μία φορά στο πεδίο overnight:')
+        for row in selection['required']:
+            code = f"{{market:{row['code']}}}"
+            lines.append(f"{code} [ΥΠΟΧΡΕΩΤΙΚΗ]: {moves.get(code, row.get('label', ''))}")
+    elif selection['observed']:
+        lines.append('\nΝΥΧΤΕΡΙΝΕΣ ΚΙΝΗΣΕΙΣ — ΠΡΑΓΜΑΤΙΚΗ ΜΕΤΡΗΜΕΝΗ ΕΙΚΟΝΑ (καμία υποχρεωτική κίνηση):')
+        for row in selection['observed']:
+            code = f"{{market:{row['code']}}}"
+            lines.append(f"{code} [ΜΕΤΡΗΣΗ]: {moves.get(code, row.get('label', ''))}")
+    else:
+        lines.append('\nΝΥΧΤΕΡΙΝΕΣ ΚΙΝΗΣΕΙΣ — ΔΕΝ ΥΠΑΡΧΟΥΝ ΜΕΤΡΗΣΕΙΣ: μη συμπεράνεις ηρεμία· '
+                     'άσε το πεδίο overnight κενό.')
     lines.append('\nΚωδικοί για κλάδους, Nvidia και οικονομικά στοιχεία:')
     if (payload.get('hero') or {}).get('third_label', '').upper() == 'NVIDIA':
         lines.append(f"Nvidia: {{market:us-nvda}} ({payload['hero']['third_value']})")
@@ -769,10 +823,24 @@ def editorial_brief(payload: dict, moves: dict[str, str], packet: dict) -> dict:
             if len(row) >= 4 and marker in str(row[0]):
                 scheduled.append({'when': str(row[0]), 'time': str(row[1]),
                                   'region': str(row[2]), 'event': str(row[3])})
+    selection = overnight_selection(payload)
+    overnight_public = {
+        'thresholds': selection['thresholds'],
+        'required_codes': selection['required_codes'],
+        'observed_codes': selection['observed_codes'],
+        'required': [{'code': row['code'], 'label': row['label'], 'pct': row['pct'],
+                      'time': row.get('time'), 'status': row.get('status')}
+                     for row in selection['required']],
+        'observed': [{'code': row['code'], 'label': row['label'], 'pct': row['pct'],
+                      'time': row.get('time'), 'status': row.get('status')}
+                     for row in selection['observed']],
+        'picture': selection['picture'],
+    }
     return {
         'issue_date': payload.get('issue_date'),
         'report_date': payload.get('report_date'),
         'sessions': sessions,
+        'overnight_selection': overnight_public,
         'news_review': {'successful': news_review_ok(packet),
                         'status': news_review_status(packet),
                         'verified_count': len(news)},
@@ -894,7 +962,8 @@ def verified_news_ids(packet) -> set[str]:
 
 
 def _folded_absence(text: str) -> bool:
-    return bool(ABSENCE_WORDING.search(fold(text)))
+    return bool(ABSENCE_WORDING.search(fold(text))
+                or overnight_rule.night_absence_phrase(text))
 
 
 ABSENCE_WORDING = re.compile(
@@ -1069,7 +1138,7 @@ def cause_conditions(payload: dict) -> list[dict]:
                 area = 'ΗΠΑ' if region == 'us' else 'Ευρώπη'
                 add(f'κλάδος ≥1,5% ({area} · {subject})', (SECTOR_STEMS[subject],), fields,
                     SECTOR_GEN[subject])
-    for row in payload.get('overnight') or []:
+    for row in overnight_rule.select(payload or {})['observed']:
         value = row.get('pct')
         if value is None:
             continue
@@ -1394,7 +1463,9 @@ def _render_paragraph(text: str, field: str, region: str, moves: dict[str, str],
             line = ' '.join(kept)
         if line.strip() == '{news:none}' and '{news:none}' not in news:
             continue  # a lone declaration is meaningless when the packet has items
-        if line in moves and (not region or line.startswith(f'{{market:{region}-')):
+        if line in moves and (not region or
+                              (region == 'overnight' and line.startswith(('{market:fut-', '{market:asia-')))
+                              or line.startswith(f'{{market:{region}-')):
             lines.append(moves[line] + '.')
         elif line in news:
             lines.append(news[line])
@@ -1463,8 +1534,11 @@ def _valid_prose_schema(prose) -> bool:
     def plain(value):
         return isinstance(value, str) and bool(value.strip()) and not re.search(r'[<>]', value)
 
+    overnight = prose.get('overnight') if isinstance(prose, dict) else None
     return (isinstance(prose, dict) and set(prose) == {*TEXT_FIELDS, 'us_paras'} and
-            all(plain(prose[k]) for k in TEXT_FIELDS) and
+            all(plain(prose[k]) for k in TEXT_FIELDS if k != 'overnight') and
+            isinstance(overnight, str) and not re.search(r'[<>]', overnight) and
+            (not overnight.strip() or plain(overnight)) and
             isinstance(prose['us_paras'], list) and len(prose['us_paras']) == 2 and
             all(plain(p) for p in prose['us_paras']))
 
@@ -1474,6 +1548,63 @@ def _field_texts(prose: dict, field: str) -> list[str]:
     if isinstance(value, list):
         return [str(v) for v in value]
     return [str(value)] if value is not None else []
+
+
+def check_overnight(prose: dict, payload: dict, rendered: dict | None = None) -> None:
+    """A3: required movers rendered once; measured quiet picture; no absence claim."""
+    errors: dict[str, list[str]] = {}
+    raw = prose.get('overnight') or ''
+    rendered_text = str((rendered or {}).get('overnight') or '')
+    selection = overnight_selection(payload)
+    if overnight_rule.night_absence_phrase(raw) or overnight_rule.night_absence_phrase(rendered_text):
+        _add_field_error(errors, 'overnight',
+                         'A3: absence or no-significant-moves wording is forbidden in overnight')
+    observed = selection['observed']
+    required = selection['required']
+    if required:
+        folded_text = fold(rendered_text)
+        for row in required:
+            code = row['code']
+            marker = f'{{market:{code}}}'
+            count_raw = raw.count(marker)
+            if count_raw == 0:
+                _add_field_error(errors, 'overnight',
+                                 f'A3: required overnight mover {row["label"]} must be rendered once '
+                                 f'with {marker}')
+                continue
+            if count_raw > 1:
+                _add_field_error(errors, 'overnight',
+                                 f'A3: required overnight mover {row["label"]} must be rendered once, '
+                                 f'not {count_raw} times')
+            name = fold(str(row.get('label') or ''))
+            count_name = folded_text.count(name) if name else 0
+            if count_name > 1:
+                _add_field_error(errors, 'overnight',
+                                 f'A3: required overnight mover {row["label"]} is repeated in the '
+                                 'rendered overnight text')
+            elif count_name == 0:
+                _add_field_error(errors, 'overnight',
+                                 f'A3: required overnight mover {row["label"]} is missing from the '
+                                 'rendered overnight text')
+    elif observed:
+        markers = [f'{{market:{row["code"]}}}' for row in observed]
+        if not any(marker in raw for marker in markers):
+            _add_field_error(errors, 'overnight',
+                             'A3: a quiet day needs the actual measured overnight picture with at '
+                             'least one of: ' + ', '.join(markers))
+        for marker in markers:
+            if raw.count(marker) > 1:
+                _add_field_error(errors, 'overnight',
+                                 f'A3: overnight measurement {marker} must be rendered once')
+    else:
+        if raw.strip() and overnight_rule.QUIET_CLAIM.search(fold(raw)):
+            _add_field_error(errors, 'overnight',
+                             'A3: no overnight measurements are available; do not infer a quiet session')
+        if MKT_CODE.search(raw):
+            _add_field_error(errors, 'overnight',
+                             'A3: no measured overnight observation is available for that market code')
+    if errors:
+        raise EditorialValidationError(errors)
 
 
 def check_citations(prose: dict, packet: dict, errors: dict[str, list[str]]) -> None:
@@ -1538,7 +1669,8 @@ def validate_editorial(prose: dict, moves: dict[str, str], event: str,
                     for field in (*PROSE_FIELDS, 'us_paras')}
         for check in (lambda: check_named_stocks(rendered),
                       lambda: check_quantified(prose),
-                      lambda: check_sector_codes(prose, payload)):
+                      lambda: check_sector_codes(prose, payload),
+                      lambda: check_overnight(prose, payload, texts)):
             try:
                 check()
             except ValueError as exc:

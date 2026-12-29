@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -16,8 +17,10 @@ from daily_deadline import Budget
 
 ATHENS = cpmod.ATHENS
 ISSUE = date(2026, 12, 23)
-ARCHIVE = Path('/home/hermes/projects/international-markets-release-review/work/'
-               'edition-attempts/review-0pm02n4p')
+ARCHIVE = Path(os.environ.get(
+    'OMEN_A3_INTEGRATION_ARCHIVE',
+    '/home/hermes/projects/international-markets-release-review/work/'
+    'edition-attempts/review-0pm02n4p'))
 INPUTS = ARCHIVE / 'inputs/2026-12-23'
 RESPONSE = ARCHIVE / 'rehearsal/2026-12-23/editor-review/editor-response.txt'
 
@@ -28,8 +31,17 @@ class Archived2312Integration(unittest.TestCase):
             self.skipTest('archived 23/12 inputs unavailable in this tree')
         now = datetime(2026, 12, 23, 8, 43, tzinfo=ATHENS)
         mono = [100.0]
-        response = RESPONSE.read_text(encoding='utf-8')
-        self.assertTrue(response.lstrip().startswith('{'))
+        raw_response = RESPONSE.read_text(encoding='utf-8')
+        self.assertTrue(raw_response.lstrip().startswith('{'))
+        # The archived pre-A3 response still contains the retired phrase. Apply
+        # the A3 overnight update using the archived payload's measured selection;
+        # every other field and all gates/renderer paths stay genuine.
+        frozen_payload = json.loads((INPUTS / 'daily-2026-12-23.json').read_text(encoding='utf-8'))
+        selection = write_daily.overnight_selection(frozen_payload)
+        rows = selection['required'] or selection['observed']
+        updated = json.loads(raw_response)
+        updated['overnight'] = '\n'.join(f'{{market:{row["code"]}}}' for row in rows)
+        response = json.dumps(updated, ensure_ascii=False)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             checkpoint = cpmod.Checkpoint.create(root, ISSUE, now)

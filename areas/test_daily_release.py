@@ -32,12 +32,14 @@ class DailyReleaseTests(unittest.TestCase):
         safe = [pick(c) for c in write_daily.cause_conditions(self.data)]
         if safe:
             reading += '\nΟι κινήσεις ελέγχθηκαν: ' + ', '.join(dict.fromkeys(safe)) + ' {news:none}'
+        selection = write_daily.overnight_selection(self.data)
+        rows = selection['required'] or selection['observed']
         return dict(headline='{market:us-spx} — μεικτή εικόνα στη Wall Street', reading=reading,
                     us_head='Απώλειες για την τεχνολογία', us_paras=['Ο Nasdaq {market:us-nasdaq} υποχώρησε.',
                                                                 'Ο Dow {market:us-dow} ενισχύθηκε.'],
                     eu_head='Η Ευρώπη έκλεισε χαμηλότερα', eu_para='Ο Euro STOXX 50 {market:eu-stoxx} υποχώρησε.',
                     comm_head='Άνοδος στο πετρέλαιο', comm_para='Οι τιμές του αργού κινήθηκαν ανοδικά.',
-                    overnight='Χωρίς σημαντικές νυχτερινές κινήσεις.')
+                    overnight='\n'.join(f'{{market:{row["code"]}}}' for row in rows))
 
     def editor_run(self, prose):
         folder = Path(self.temp.name) / ISSUE

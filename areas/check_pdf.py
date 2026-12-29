@@ -23,6 +23,10 @@ from pathlib import Path
 from build_omen_daily import has_calendar_events, sanitize_payload_text
 from make_daily import DISCLOSURE
 from omen_brand import tile_bar_color
+try:
+    import overnight as overnight_rule
+except ImportError:  # imported as part of the areas package in some replays
+    from . import overnight as overnight_rule
 
 FORBIDDEN = ('http', '#', '**', '|', '---', '_', 'Section', 'Insight', 'Chart Data', 'Table Data',
              'Primary Catalyst', 'Report date', 'Publication cutoff', 'Institutional', 'front month',
@@ -71,8 +75,11 @@ def folded(text):
 
 def forbidden(text):
     clean = folded(text).replace(folded('αναβάθμισαν τη σύστασή τους'), '')
-    return [w for w in FORBIDDEN if re.search(r'(?<!\w)' + re.escape(folded(w)) + r'(?!\w)', clean)
+    hits = [w for w in FORBIDDEN if re.search(r'(?<!\w)' + re.escape(folded(w)) + r'(?!\w)', clean)
             if w not in ('http', '#', '**', '|', '---', '_')] + [w for w in ('http', '#', '**', '|', '---', '_') if w in clean]
+    if overnight_rule.night_absence_phrase(text):
+        hits.append('no-significant-overnight-moves phrase')
+    return hits
 
 
 def check_tiles(page):
@@ -252,6 +259,23 @@ def semantic_failures(doc, payload: dict) -> list[str]:
                 require(f'{field}[{index}]', para)
         elif isinstance(value, str):
             require(field, value)
+    overnight_text = _norm(payload.get('overnight') or '')
+    for index, mover in enumerate(payload.get('overnight_movers') or []):
+        if not isinstance(mover, dict):
+            continue
+        label = _norm(mover.get('label') or '')
+        if label:
+            require(f'overnight_movers[{index}].label', label)
+            if overnight_text.count(label) != 1:
+                fails.append(f'overnight required mover {label} must appear once in overnight text')
+        try:
+            magnitude = f'{abs(float(mover.get("pct"))):.2f}'.replace('.', ',') + '%'
+        except (TypeError, ValueError):
+            magnitude = ''
+        if magnitude:
+            require(f'overnight_movers[{index}].pct', magnitude)
+            if magnitude not in overnight_text:
+                fails.append(f'overnight required mover {label} missing measurement {magnitude}')
     if payload.get('econ'):
         require('econ_section', 'ΟΙΚΟΝΟΜΙΚΑ ΣΤΟΙΧΕΙΑ')
         require('econ_head', payload.get('econ_head'))

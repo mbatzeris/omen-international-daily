@@ -378,7 +378,10 @@ class MixedVenueRehearsalTests(unittest.TestCase):
             'eu_para': 'Ο DAX {market:eu-dax} και ο Euro STOXX 50 {market:eu-stoxx}.',
             'comm_head': 'Εμπορεύματα σε άνοδο',
             'comm_para': 'Το Brent {market:comm-brent}.',
-            'overnight': 'Χωρίς σημαντικές νυχτερινές κινήσεις.',
+            'overnight': '\n'.join(
+                f'{{market:{row["code"]}}}'
+                for row in (write_daily.overnight_selection(payload)['required']
+                            or write_daily.overnight_selection(payload)['observed'])),
         }
         def pick(condition):
             return (condition['declaration']
