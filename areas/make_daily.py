@@ -27,6 +27,8 @@ else:
 
 MarketDataError = market.MarketDataError
 closes = market.closes
+HERO_ID = 'spx'
+TILE_IDS = ('nasdaq-composite', 'dow-jones', 'euro-stoxx-50', 'vix', 'us-10y', 'brent')
 
 INDICES = [('^GSPC', 'S&P 500'), ('^IXIC', 'Nasdaq Composite'), ('^DJI', 'Dow Jones'),
            ('^VIX', 'VIX'), ('^STOXX50E', 'Euro STOXX 50'), ('^GDAXI', 'DAX'),
@@ -71,14 +73,19 @@ YTD_FILE = Path(__file__).resolve().parents[1] / 'assets/ermis-kit-2026-11-26/om
 YTD_NAMES = {t: name for t, name in INDICES + ASIA}
 
 
-def approved_ytd(day):
+def approved_ytd(day, issue=None):
+    issue_day = market.iso_day(issue if issue is not None else day)
+    if issue_day.year != 2026:
+        # The approved file is explicitly 2026-only. Never carry its 2025
+        # year-end bases into another year; print '—' until a new file exists.
+        return {}
     bases = json.loads(YTD_FILE.read_text(encoding='utf-8'))
     approved = {}
     for symbol, name in YTD_NAMES.items():
         entry = bases.get(name)
         if entry is None or entry['base'] is None:
             continue
-        if entry.get('verified') is not True or entry['date'] != market.year_end(CASH_CAL[symbol], day):
+        if entry.get('verified') is not True or entry['date'] != market.year_end(CASH_CAL[symbol], issue_day.isoformat()):
             raise MarketDataError(f'{name}: unverified or wrong-year YTD baseline in {YTD_FILE.name}')
         approved[symbol] = {'baseline_close': market.price(entry['base']), 'baseline_date': entry['date']}
     return approved
@@ -330,26 +337,34 @@ def snapshot_watch(label, obs):
                          f'{when} Αθήνας, Yahoo Finance.']
 
 
+def _two_completed(calendar, cutoff):
+    from daily_data_pull import completed
+    pair = completed(calendar, cutoff)
+    if len(pair) != 2:
+        raise MarketDataError(f'{calendar}: two completed daily-reference sessions required')
+    return pair[-2], pair[-1]
+
+
 def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
     """Build review evidence from exact eligible observations, not from provider latest rows."""
-    from daily_data_pull import completed, holiday_context
+    from daily_data_pull import holiday_context
     from daily_dispatch import _curve_only_treasury
 
     cutoff = market.timestamp(at).astimezone(market.ATHENS)
     issue = cutoff.date().isoformat()
     if market.timestamp(snapshot['started_at']) != market.timestamp(cutoff):
         raise MarketDataError('snapshot clock must match the edition attempt')
-    day = completed('NYSE', cutoff)[-1]
-    eu_day = completed('EUREX', cutoff)[-1]
+    prior_day, day = _two_completed('NYSE', cutoff)
+    prior_eu, eu_day = _two_completed('EUREX', cutoff)
     if day >= issue or eu_day >= issue:
         raise MarketDataError('morning edition cannot use an issue-day cash close')
     cfg = _contracts({'contracts': contracts}, market.iso_day(day), cutoff.date())
-    bases = approved_ytd(day)
+    bases = approved_ytd(day, issue)
 
     def row(t):
         symbol = cfg[t]['symbol'] if t in cfg else t
         calendar = market.FUTURE_CAL[t] if t in cfg else CASH_CAL[t]
-        prior, current = completed(calendar, cutoff)
+        prior, current = _two_completed(calendar, cutoff)
         record = snapshot['yahoo'].get(symbol, {})
         if record.get('source') != market.yahoo_source(symbol) or record.get('calendar') != calendar:
             raise MarketDataError(f'{symbol}: missing Yahoo Finance provenance or wrong calendar')
@@ -381,10 +396,11 @@ def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
         eu = {t: row(t) for t in EU_SECT}
     except MarketDataError:
         eu = {}
-    prior, current = completed(RATES_CAL, cutoff)
+    prior, current = _two_completed(RATES_CAL, cutoff)
     treasury = snapshot['treasury']
     rows = treasury['rows']
-    rates = {'calendar': RATES_CAL, 'date': current, 'prev_date': prior, 'sources': [treasury['source']]}
+    rates = {'calendar': RATES_CAL, 'date': current, 'prev_date': prior,
+             'session_date': current, 'sources': [treasury['source']]}
     _curve_only_treasury({'rates': rates})
 
     def curve(day):
@@ -405,6 +421,7 @@ def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
             rates['prev'] = curve(prior)
         except KeyError as exc:
             raise MarketDataError(f'Treasury: required yield curve missing for {prior}') from exc
+        rates['close_date'] = current
     absent = {t: 'no verified morning snapshot' for t in (*dict(ASIA), *market.US_FUTURES)}
     live = snapshot.get('live')
     if snapshots is None:
@@ -412,24 +429,53 @@ def venue_evidence(at, contracts, snapshot, *, snapshots=None, omissions=None):
         stored = snapshot.get('live_omissions')
         if omissions is None and isinstance(stored, dict):
             omissions = stored
+    venue_dates = {t: {'date': item['date'], 'prev_date': item['prev_date']}
+                   for t, item in session.items()}
+    venue_dates['RATES'] = {'date': rates['date'], 'prev_date': rates['prev_date'],
+                            'session_date': rates['session_date']}
     return {'schema': 1, 'status': 'review_only', 'session_day': day, 'issue_day': issue,
             'collected_at': cutoff.isoformat(), 'calendar_version': market.calendar_version(),
             'venue_dated': True, 'eu_day': eu_day, 'holidays': holiday_context(cutoff),
             'session': session, 'eu_sectors': eu, 'contracts': cfg, 'rates': rates,
+            'venue_dates': venue_dates,
             'vix_source': snapshot.get('vix_source'),
             'oas': None, 'snapshots': snapshots, 'snapshot_omissions': absent if omissions is None else omissions}
 
 
-def _cash_labels(evidence):
+def _index_labels(evidence):
+    """Per-venue group headers/row names; mixed venue dates are stated on each row."""
+    session = evidence['session']
     day = short_day(evidence['session_day'])
     eu_day = short_day(evidence.get('eu_day', evidence['session_day']))
+    us_symbols = ('^GSPC', '^IXIC', '^DJI', '^VIX')
+    eu_symbols = ('^STOXX50E', '^GDAXI', '^FCHI', '^FTSE')
+    names = dict(INDICES)
+
+    def dates(symbols):
+        return {t: session[t].get('date', evidence['session_day']) for t in symbols}
+
+    us_dates, eu_dates = dates(us_symbols), dates(eu_symbols)
+    us_uniform = len(set(us_dates.values())) == 1
+    eu_uniform = len(set(eu_dates.values())) == 1
     closed = evidence.get('holidays', {}).get('NYSE')
-    us_header = ('ΗΠΑ · ΤΕΛ. ΚΛΕΙΣΙΜΟ ' if closed else 'ΗΠΑ · ΚΛΕΙΣΙΜΟ ') + day
-    eu_header = 'ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ ' + eu_day
+    us_header = 'ΗΠΑ · ΤΕΛ. ΚΛΕΙΣΙΜΟ' if closed else 'ΗΠΑ · ΚΛΕΙΣΙΜΟ'
+    if us_uniform:
+        us_header += ' ' + short_day(next(iter(us_dates.values())))
+    eu_header = 'ΕΥΡΩΠΗ · ΚΛΕΙΣΙΜΟ'
+    if eu_uniform:
+        eu_header += ' ' + short_day(next(iter(eu_dates.values())))
+    us_names = {t: names[t] + ('' if us_uniform else f' ({short_day(us_dates[t])})')
+                for t in us_symbols}
+    eu_names = {t: names[t] + ('' if eu_uniform else f' ({short_day(eu_dates[t])})')
+                for t in eu_symbols}
     kicker = f'ΗΠΑ {day} · ΕΥΡΩΠΗ {eu_day}'
     if closed:
         kicker += ' · ΑΡΓΙΑ ΗΠΑ ' + short_day(closed['date'])
-    return us_header, eu_header, kicker
+    return us_header, eu_header, kicker, us_names, eu_names
+
+
+def _cash_labels(evidence):
+    return _index_labels(evidence)[:3]
 
 
 def _price_with_date(cell, day):
@@ -445,10 +491,10 @@ def build_payload(evidence, inputs):
     snapshots, rates, oas_data = evidence['snapshots'], evidence['rates'], evidence['oas']
     venue_dated = evidence.get('venue_dated') is True
     eu_day = evidence.get('eu_day', day)
-    us_group, eu_group, dated_kicker = _cash_labels(evidence)
+    us_group, eu_group, dated_kicker, us_names, eu_names = _index_labels(evidence)
     i = lambda t: session[t]['close']
     d = lambda t: pct(session[t]['close'], session[t]['prev'])
-    bases = approved_ytd(day)
+    bases = approved_ytd(day, issue)
     ytd = lambda t: '—' if t == '^VIX' else ytd_display(t, session[t], bases)
     tag = lambda t: session[t]['contract']['symbol'].split('.')[0]
     ndq, spx, dji, nvda_pct = d('^IXIC'), d('^GSPC'), d('^DJI'), d('NVDA')
@@ -485,12 +531,10 @@ def build_payload(evidence, inputs):
 
     rows = [[us_group, '', '', '']]
     for t in ('^GSPC', '^IXIC', '^DJI', '^VIX'):
-        name = dict(INDICES)[t]
-        rows.append([name.replace('Composite', 'Composite'), n(i(t)), p(d(t)),
-                     ytd(t)])
+        rows.append([us_names[t], n(i(t)), p(d(t)), ytd(t)])
     rows.append([eu_group, '', '', ''])
     for t in ('^STOXX50E', '^GDAXI', '^FCHI', '^FTSE'):
-        rows.append([dict(INDICES)[t], n(i(t)), p(d(t)), ytd(t)])
+        rows.append([eu_names[t], n(i(t)), p(d(t)), ytd(t)])
     groups = [0, 5]
     asia_closed = [(t, name, snapshots[t]) for t, name in ASIA
                    if t in snapshots and snapshots[t]['status'] == 'closed']
@@ -590,30 +634,30 @@ def build_payload(evidence, inputs):
         'theme_label': 'ΤΟ ΘΕΜΑ ΤΗΣ ΗΜΕΡΑΣ',
         'headline': headline,
         'reading': [['Η ΑΝΑΓΝΩΣΗ ΜΑΣ.', reading]],
-        'hero': {'value': n(spx_level), 'day': p(spx), 'day_colour': 'green' if spx >= 0 else 'red',
+        'hero': {'id': 'spx', 'value': n(spx_level), 'day': p(spx), 'day_colour': 'green' if spx >= 0 else 'red',
                  'label': 'S&P 500 · ' + upper_gr(gr_weekday(datetime.fromisoformat(day + 'T00:00'))) + ' ' + day[8:10] + '/' + day[5:7],
                  'ytd': ytd('^GSPC'), 'third_value': p(nvda_pct),
                  'third_label': 'NVIDIA'},
         'tiles': [
-            {'label': 'NASDAQ COMPOSITE', 'value': n(i('^IXIC')), 'change': p(ndq),
+            {'id': 'nasdaq-composite', 'label': 'NASDAQ COMPOSITE', 'value': n(i('^IXIC')), 'change': p(ndq),
              'colour': 'green' if ndq >= 0 else 'red',
              'note': f'Nvidia {p(nvda_pct)} · {best[0]} {p(best[1])}',
              'rule': 'green' if ndq >= 0 else 'red'},
-            {'label': 'DOW JONES', 'value': n(i('^DJI')), 'change': p(d('^DJI')),
+            {'id': 'dow-jones', 'label': 'DOW JONES', 'value': n(i('^DJI')), 'change': p(d('^DJI')),
              'colour': 'green' if d('^DJI') >= 0 else 'red',
              'note': f'Από αρχές έτους {ytd("^DJI")}',
              'rule': 'green' if d('^DJI') >= 0 else 'red'},
-            {'label': 'EURO STOXX 50', 'value': n(i('^STOXX50E')), 'change': p(d('^STOXX50E')),
+            {'id': 'euro-stoxx-50', 'label': 'EURO STOXX 50', 'value': n(i('^STOXX50E')), 'change': p(d('^STOXX50E')),
              'colour': 'green' if d('^STOXX50E') >= 0 else 'red',
              'note': f'Από αρχές έτους {ytd("^STOXX50E")} · DAX {p(d("^GDAXI"))}',
              'rule': 'green' if d('^STOXX50E') >= 0 else 'red'},
-            {'label': 'VIX', 'value': n(i('^VIX')), 'change': p(d('^VIX')),
+            {'id': 'vix', 'label': 'VIX', 'value': n(i('^VIX')), 'change': p(d('^VIX')),
              'colour': 'green' if d('^VIX') <= 0 else 'red',
              'note': f'Από {n(session["^VIX"]["prev"])} στις {session["^VIX"]["prev_date"][8:10]}/{session["^VIX"]["prev_date"][5:7]}',
              'rule': None},
-            {'label': 'ΑΜΕΡΙΚΑΝΙΚΟ 10ΕΤΕΣ', 'value': f'{n(rep["10Y"])}%', 'change': '', 'colour': '',
+            {'id': 'us-10y', 'label': 'ΑΜΕΡΙΚΑΝΙΚΟ 10ΕΤΕΣ', 'value': f'{n(rep["10Y"])}%', 'change': '', 'colour': '',
              'note': f'Από {n(pri["10Y"])}% · 10Ε–2Ε: {n((rep["10Y"] - rep["2Y"]) * 100, 0)} μ.β.', 'rule': None},
-            {'label': f'BRENT · {tag("BZ")}', 'value': f'{n(i("BZ"))} $', 'change': p(d('BZ')),
+            {'id': 'brent', 'label': f'BRENT · {tag("BZ")}', 'value': f'{n(i("BZ"))} $', 'change': p(d('BZ')),
              'colour': 'green' if d('BZ') >= 0 else 'red',
              'note': f'WTI ({tag("CL")}) {n(i("CL"))} $ ({p(d("CL"))})',
              'rule': 'green' if d('BZ') >= 0 else 'red'},
@@ -673,6 +717,12 @@ def build_payload(evidence, inputs):
     }
     if venue_dated:
         payload['cash_dates'] = {'us': day, 'eu': eu_day}
+        payload['venue_dates'] = {
+            t: {'date': row['date'], 'prev_date': row['prev_date']}
+            for t, row in session.items()}
+        payload['venue_dates']['RATES'] = {
+            'date': rates['date'], 'prev_date': rates['prev_date'],
+            'session_date': rates.get('session_date', rates['date'])}
         payload['kicker'] = dated_kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia_closed else '')
         payload['comm_close_label'], payload['comm_prev_label'] = 'Κλείσιμο', 'Προηγ.'
         fx_label = 'FX 16:00 Νέας Υόρκης'
@@ -683,15 +733,28 @@ def build_payload(evidence, inputs):
         notes = evidence['holidays']
         if 'SIFMA_US' in notes:
             payload['comm_source'] += ' Ομόλογα ΗΠΑ: αργία ' + short_day(notes['SIFMA_US']['date']) + '.'
-        if 'CME Globex Equity' in notes:
+        if notes.get('CME Globex Equity', {}).get('status') == 'no_settlement':
             payload['comm_source'] += ' CME: χωρίς ημερήσιο διακανονισμό ' + short_day(notes['CME Globex Equity']['date']) + '.'
-        payload['data_line'] = f'Κλεισίματα: ΗΠΑ {short_day(day)} · Ευρώπη {short_day(eu_day)}.'
+
+        def date_summary(symbols):
+            by_date = {}
+            for t in symbols:
+                by_date.setdefault(session[t]['date'], []).append(dict(INDICES)[t])
+            if len(by_date) == 1:
+                return short_day(next(iter(by_date)))
+            return ', '.join(f'{short_day(d)}: {"/".join(names)}'
+                             for d, names in sorted(by_date.items()))
+
+        payload['data_line'] = (f'Κλεισίματα: ΗΠΑ {date_summary(("^GSPC", "^IXIC", "^DJI", "^VIX"))} · '
+                                f'Ευρώπη {date_summary(("^STOXX50E", "^GDAXI", "^FCHI", "^FTSE"))}.')
         if asia_closed:
             payload['data_line'] += f' Ασία: κλείσιμο {short_day(issue)}.'
         if any(t in snapshots and snapshots[t]['status'] == 'live' for t in market.US_FUTURES):
             payload['data_line'] += ' Futures: τιμή και ώρα λήψης στη ζώνη παρακολούθησης.'
         payload['data_line'] += ' Οι μεταβολές αφορούν τις αναγραφόμενες συνεδριάσεις.'
-        payload['sector_eu_caption'] = f'Κλάδοι STOXX Europe 600 — μεταβολή {short_day(eu_day)}' if eu else ''
+        eu_sector_day = next(iter(eu.values()))['date'] if eu else eu_day
+        payload['sector_eu_caption'] = (f'Κλάδοι STOXX Europe 600 — μεταβολή '
+                                        f'{short_day(eu_sector_day)}' if eu else '')
     return payload
 
 
@@ -775,18 +838,22 @@ def _validate_dates(evidence):
     session, eu = evidence['session'], evidence['eu_sectors']
     if set(session) != set(CASH_REQUIRED) | dict(COMM).keys() or (eu and set(eu) != set(EU_SECT)):
         raise MarketDataError('incomplete or unexpected market row set')
-    bases = approved_ytd(day)
+    bases = approved_ytd(day, issue)
     venue_dated = evidence.get('venue_dated') is True
     if venue_dated:
         from daily_data_pull import completed, holiday_context
         from daily_dispatch import _curve_only_treasury
 
         def eligible(calendar):
-            return completed(calendar, cutoff)
+            pair = completed(calendar, cutoff)
+            if len(pair) != 2:
+                raise MarketDataError(f'{calendar}: two completed daily-reference sessions required')
+            return pair[-2], pair[-1]
 
         if (issue != cutoff.astimezone(market.ATHENS).date().isoformat() or day >= issue
-                or day != eligible('NYSE')[-1] or evidence['eu_day'] != eligible('EUREX')[-1]
-                or evidence['holidays'] != holiday_context(cutoff)):
+                or day != eligible('NYSE')[-1]
+                or evidence.get('eu_day') != eligible('EUREX')[-1]
+                or evidence.get('holidays') != holiday_context(cutoff)):
             raise MarketDataError('regional or holiday dates do not match calendars')
         _curve_only_treasury(evidence)
 
@@ -811,21 +878,16 @@ def _validate_dates(evidence):
             raise MarketDataError(f'{t}: missing USD/JPY cutoff evidence')
         if 'fx_cut' in row:
             windows = row.get('fx_windows')
-            if (not venue_dated or t != 'JPY=X' or row['fx_cut'] != market.JPY_NY_CUT
-                    or row.get('vendor_symbol') not in market.JPY_ALIASES
+            if (not venue_dated or t not in market.FX_ALIASES or row['fx_cut'] != market.FX_NY_CUT
+                    or row.get('vendor_symbol') not in market.FX_ALIASES[t]
                     or not isinstance(windows, dict) or set(windows) != {current, prior}):
                 raise MarketDataError(f'{t}: invalid USD/JPY cutoff evidence')
             for observed_day, window in windows.items():
-                expected = market.jpy_ny_window(observed_day)
+                expected = market.ny_1600_window(observed_day)
                 if (not isinstance(window, dict)
                         or (market.timestamp(window.get('bar_started_at')), market.timestamp(window.get('bar_ended_at'))) != expected
                         or expected[1] > cutoff):
                     raise MarketDataError(f'{t}: wrong New York 16:00 bar for {observed_day}')
-        if venue_dated:
-            regional_day = evidence['eu_day'] if t in EU_SECT or t in dict(INDICES[4:]) else day
-            grouped = t in EU_SECT or t in US_SECT or t in dict(INDICES) or t == 'NVDA'
-            if grouped and current != regional_day:
-                raise MarketDataError(f'{t}: individual close cannot share regional header {regional_day}')
         market.price(row['close'])
         market.price(row['prev'])
         if {k: row[k] for k in ('baseline_close', 'baseline_date') if k in row} != bases.get(t, {}):
@@ -851,6 +913,8 @@ def _validate_dates(evidence):
                 or (not venue_dated and rates.get('sources') not in ([FRED_RATES_URL], sources, monthly))):
             raise MarketDataError('Treasury curve date/calendar/source mismatch')
     elif ((rates['calendar'], rates['date'], rates['prev_date']) != (RATES_CAL, current, prior)
+            or rates.get('session_date', current) != current
+            or rates.get('close_date', current) != current
             or (not venue_dated and rates['sources'] not in ([FRED_RATES_URL], sources, monthly))):
         raise MarketDataError('Treasury curve date/calendar/source mismatch')
     if cutoff < hours['market_close']:
@@ -925,7 +989,7 @@ def _validate_display(payload, evidence):
     session, eu, rates = evidence['session'], evidence['eu_sectors'], evidence['rates']
     snapshots, oas_data = evidence['snapshots'], evidence['oas']
     venue_dated = evidence.get('venue_dated') is True
-    us, europe, kicker = _cash_labels(evidence)
+    us, europe, kicker, us_names, eu_names = _index_labels(evidence)
     columns = ('Κλείσιμο', 'Προηγ.') if venue_dated else (
         'Κλείσιμο ' + short_day(day), 'Προηγ. ' + short_day(rates['prev_date']))
     if (payload['issue_date'], payload['report_date'], payload['comm_close_label'], payload['comm_prev_label']) != (
@@ -936,22 +1000,36 @@ def _validate_display(payload, evidence):
              'FX 16:00 Νέας Υόρκης' not in payload['comm_source'])):
         raise MarketDataError('displayed USD/JPY cutoff does not match evidence')
     asia = [(t, name) for t, name in ASIA if snapshots.get(t, {}).get('status') == 'closed']
-    if venue_dated and (payload.get('cash_dates') != {'us': day, 'eu': evidence['eu_day']}
-                        or payload.get('kicker') != kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia else '')):
+    if venue_dated and payload.get('cash_dates') != {'us': day, 'eu': evidence['eu_day']}:
+        raise MarketDataError('display regional dates or holiday do not match evidence')
+    if venue_dated:
+        expected_venue_dates = {
+            t: {'date': row['date'], 'prev_date': row['prev_date']}
+            for t, row in session.items()}
+        expected_venue_dates['RATES'] = {
+            'date': rates['date'], 'prev_date': rates['prev_date'],
+            'session_date': rates.get('session_date', rates['date'])}
+        if (('venue_dates' in evidence or 'venue_dates' in payload)
+                and payload.get('venue_dates') != expected_venue_dates):
+            raise MarketDataError('display venue dates do not match evidence')
+    if venue_dated and payload.get('kicker') != kicker + ((' · ΑΣΙΑ ' + short_day(issue)) if asia else ''):
         raise MarketDataError('display regional dates or holiday do not match evidence')
     if payload['asia_present'] is not bool(asia):
         raise MarketDataError('incorrect Asia presence flag')
-    names = [us, *[x[1] for x in INDICES[:4]], europe, *[x[1] for x in INDICES[4:]]]
+    names = [us, *[us_names[x[0]] for x in INDICES[:4]], europe,
+             *[eu_names[x[0]] for x in INDICES[4:]]]
     if asia:
         names += ['ΑΣΙΑ · ΚΛΕΙΣΙΜΟ ' + short_day(issue), *[x[1] for x in asia]]
     table = _table(payload, 'index', names, (0, 5, 10) if asia else (0, 5))
-    bases = approved_ytd(day)
+    bases = approved_ytd(day, issue)
+    index_labels = {**us_names, **eu_names}
     for t, name in INDICES + asia:
         row = session.get(t) or (snapshots[t] | {'close': snapshots[t]['value']})
-        level, move, ytd = table[name]
-        _cell(level, row['close'], name)
-        _shown_change(move, row, name + ' daily')
-        check_ytd_cell(t, row, ytd, bases, name + ' YTD')
+        label = index_labels.get(t, name)
+        level, move, ytd = table[label]
+        _cell(level, row['close'], label)
+        _shown_change(move, row, label + ' daily')
+        check_ytd_cell(t, row, ytd, bases, label + ' YTD')
 
     contracts = {t: session[t]['symbol'].split('.')[0] for t, _ in COMM}
     products = [(t, f'{name} ({contracts[t]})', 2) for t, name in COMM] + FX
@@ -1034,17 +1112,33 @@ def _validate_cover(payload, session, rates, tags, snapshots, bases):
     elif payload.get('rates_note') not in (None, ''):
         raise MarketDataError('unexpected latest-known yield curve note')
     hero = payload['hero']
+    tiles = payload['tiles']
+    has_stable_ids = any('id' in tile for tile in tiles)
+    if 'id' in hero and hero.get('id') != HERO_ID:
+        raise MarketDataError('cover hero stable id mismatch')
+    if has_stable_ids and hero.get('id') != HERO_ID:
+        raise MarketDataError('cover hero stable id mismatch')
     spx, nvda = session['^GSPC'], session['NVDA']
     _cell(hero['value'], spx['close'], 'hero S&P level')
     _shown_change(hero['day'], spx, 'hero S&P daily')
     check_ytd_cell('^GSPC', spx, hero['ytd'], bases, 'hero S&P YTD')
     _shown_change(hero['third_value'], nvda, 'hero Nvidia daily')
-    tile_specs = [('NASDAQ COMPOSITE', '^IXIC'), ('DOW JONES', '^DJI'), ('EURO STOXX 50', '^STOXX50E'),
-                  ('VIX', '^VIX'), ('ΑΜΕΡΙΚΑΝΙΚΟ 10ΕΤΕΣ', None), (f'BRENT · {tags["BZ"]}', 'BZ')]
+    tile_specs = [('nasdaq-composite', 'NASDAQ COMPOSITE', '^IXIC'),
+                  ('dow-jones', 'DOW JONES', '^DJI'),
+                  ('euro-stoxx-50', 'EURO STOXX 50', '^STOXX50E'),
+                  ('vix', 'VIX', '^VIX'),
+                  ('us-10y', 'ΑΜΕΡΙΚΑΝΙΚΟ 10ΕΤΕΣ', None),
+                  ('brent', f'BRENT · {tags["BZ"]}', 'BZ')]
     tiles = payload['tiles']
-    if [tile['label'] for tile in tiles] != [label for label, _ in tile_specs]:
+    if ([tile['label'] for tile in tiles] != [label for _, label, _ in tile_specs]
+            or (has_stable_ids and [tile.get('id') for tile in tiles]
+                != [sid for sid, _, _ in tile_specs])):
         raise MarketDataError('cover tile identities/order mismatch')
-    for tile, (label, t) in zip(tiles, tile_specs):
+    if has_stable_ids and [tile.get('id') for tile in tiles] != list(TILE_IDS):
+        raise MarketDataError('cover tile identities/order mismatch')
+    for tile, (sid, label, t) in zip(tiles, tile_specs):
+        if 'id' in tile and tile['id'] != sid:
+            raise MarketDataError('cover tile identities/order mismatch')
         if t:
             row = session[t]
             _cell(tile['value'], row['close'], label, unit=' $' if t == 'BZ' else '')

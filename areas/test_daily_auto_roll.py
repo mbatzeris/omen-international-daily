@@ -17,8 +17,9 @@ class AutoRoll(unittest.TestCase):
 
     def test_energy_expiries_follow_their_rules(self):
         self.assertEqual(market.contract_expiry('CL', 2027, 2), date(2027, 1, 20))
-        self.assertEqual(market.contract_expiry('BZ', 2027, 2), date(2027, 1, 29))
-        self.assertEqual(market.auto_contract('BZ', date(2027, 2, 1))['symbol'], 'BZH27.NYM')
+        # CME BZ ends two months prior: Feb 2027 is the 2nd-last London BD of Dec 2026.
+        self.assertEqual(market.contract_expiry('BZ', 2027, 2), date(2026, 12, 30))
+        self.assertEqual(market.auto_contract('BZ', date(2027, 2, 1))['symbol'], 'BZJ27.NYM')
 
     def test_metals_use_active_months_and_third_last_business_day(self):
         self.assertEqual(market.contract_expiry('GC', 2027, 2), date(2027, 2, 24))

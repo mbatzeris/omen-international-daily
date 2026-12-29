@@ -2,7 +2,7 @@
   "contracts": {
     "BZ": {
       "symbol": "BZG27.NYM",
-      "last_trade": "2027-01-29"
+      "last_trade": "2026-12-30"
     },
     "CL": {
       "symbol": "CLG27.NYM",
@@ -30,7 +30,7 @@
     }
   },
   "expiry_sources": {
-    "BZ": "https://www.cmegroup.com/markets/energy/crude-oil/brent-crude-oil.calendar.html",
+    "BZ": "https://www.cmegroup.com/markets/energy/crude-oil/brent-crude-oil-last-day/specs.html",
     "CL": "https://www.cmegroup.com/markets/energy/crude-oil/light-sweet-crude.calendar.html",
     "GC": "https://www.cmegroup.com/markets/metals/precious/gold/calendar",
     "SI": "https://www.cmegroup.com/markets/metals/precious/silver/calendar",

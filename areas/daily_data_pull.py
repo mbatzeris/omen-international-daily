@@ -3,7 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import io
 import json
 from math import isfinite
@@ -30,19 +30,26 @@ def completed(calendar, at):
 
 
 def holiday_context(at):
-    """Previous calendar day, with venue-specific reasons and eligible references."""
-    prior = at.astimezone(market.ATHENS).date() - timedelta(days=1)
-    if prior.weekday() >= 5:
-        return {}
-    day = prior.isoformat()
+    """Today's or the previous weekday's closure, with venue-specific reasons."""
+    issue = at.astimezone(market.ATHENS).date()
+    prior = issue - timedelta(days=1)
+    while prior.weekday() >= 5:
+        prior -= timedelta(days=1)
     labels = {}
     for calendar in ('NYSE', RATES_CAL, *sorted(set(market.FUTURE_CAL.values()))):
-        if market.no_daily_reference(calendar, day):
-            status = 'no_settlement'
-        elif not market.schedule(calendar, prior, prior):
-            status = 'closed'
-        else:
+        candidates = [issue] if issue.weekday() < 5 else []
+        candidates.append(prior)
+        found = None
+        for probe in candidates:
+            sessions = market.schedule(calendar, probe, probe)
+            if sessions and not market.no_daily_reference(calendar, probe.isoformat()):
+                continue
+            status = 'no_settlement' if sessions else 'closed'
+            found = (probe.isoformat(), status)
+            break
+        if found is None:
             continue
+        day, status = found
         eligible = [value for value in completed(calendar, at) if value < day]
         labels[calendar] = {'date': day, 'status': status,
                             'reference_date': eligible[-1] if eligible else None}
@@ -61,71 +68,78 @@ def futures(inputs, as_of, *, issue=None):
     return quotes, missing
 
 
-def fx_close(symbol, dates):
-    """Legacy FX cut for EUR/USD: 16:00 New York per expected date.
+def fx_ny_bars(symbol, dates, at=None):
+    """16:00 New York hourly observations and identity for an FX pair."""
+    import yfinance as yf
+    if symbol not in market.FX_ALIASES:
+        raise ValueError(f'unsupported FX symbol: {symbol!r}')
+    if not dates:
+        return {}, {}
+    first, last = market.iso_day(min(dates)), market.iso_day(max(dates))
+    ticker = yf.Ticker(symbol)
+    bars = ticker.history(start=first.isoformat(),
+                          end=str(last + timedelta(days=2)), interval='1h',
+                          auto_adjust=False, repair=False, actions=False,
+                          timeout=8, raise_errors=True)
+    meta = ticker.history_metadata
+    if (meta.get('symbol') not in market.FX_ALIASES[symbol]
+            or meta.get('instrumentType') != 'CURRENCY'
+            or meta.get('dataGranularity') not in {'1h', '60m'}):
+        raise ValueError(f'unexpected Yahoo {symbol} hourly identity')
+    if bars.empty or getattr(bars.index, 'tz', None) is None:
+        raise ValueError(f'Yahoo {symbol} furnished no timezone-aware hourly bars')
+    observed = {}
+    for day in dates:
+        start, end = market.ny_1600_window(day)
+        if at is not None and end > market.timestamp(at):
+            continue
+        matching = bars.loc[bars.index == start]
+        if len(matching) != 1:
+            continue
+        try:
+            close = market.price(float(matching['Close'].iloc[0]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        observed[day] = {'close': close,
+                         'bar_started_at': start.astimezone(market.ATHENS).isoformat(),
+                         'bar_ended_at': end.astimezone(market.ATHENS).isoformat()}
+    return observed, meta
+
+
+def fx_close(symbol, dates, at=None):
+    """16:00 New York hourly close for an FX pair on each expected session date.
 
     Yahoo's daily FX bar aggregates from 00:00 UTC, so its 'close' is the level
     at the START of the UTC day, not the US session close (verified 2026-12-02:
     USD/JPY daily 159.61 vs 160.71 at the 16:00 ET hour, intraday high 160.90).
-    The edition reports a session close, so take the 1h bar that ends at 16:00 ET.
+    The edition reports a session close, so take the one-hour bar starting at
+    15:00 New York and ending at 16:00 New York. Equity early-close days do not
+    move this cut.
     """
-    import yfinance as yf
-    from zoneinfo import ZoneInfo
-    ny = ZoneInfo('America/New_York')
-    out = {}
-    if not dates:
-        return out
-    first, last = market.iso_day(min(dates)), market.iso_day(max(dates))
-    bars = yf.Ticker(symbol).history(start=first.isoformat(), end=(last + timedelta(days=1)).isoformat(),
-                                     interval='1h', auto_adjust=False, repair=False, actions=False)
-    for stamp, row in bars.iterrows():
-        local = stamp.tz_convert(ny) if stamp.tzinfo else stamp
-        day = local.date().isoformat()
-        # The [15:00,16:00) bar's close is the 16:00 New York level.
-        if local.hour == 15 and day in dates:
-            out.setdefault(day, market.price(float(row['Close'])))
-    return out
+    observed, _ = fx_ny_bars(symbol, dates, at=at)
+    return {day: row['close'] for day, row in observed.items()}
+
+
+def fetch_fx_ny(symbol, dates, record, at=None):
+    """Use the verified 16:00 New York hourly instrument directly."""
+    try:
+        observed, meta = fx_ny_bars(symbol, dates, at=at)
+        missing = sorted(set(dates) - observed.keys())
+        record.update(observations=observed, missing=missing, fx_cut=market.FX_NY_CUT,
+                      vendor_symbol=meta['symbol'], timezone=meta.get('exchangeTimezoneName'))
+        if missing:
+            record['error'] = (f'exact {symbol} bar ending at 16:00 New York unavailable: '
+                               + ', '.join(missing))
+        else:
+            record['status'] = 'ok'
+    except Exception as exc:  # identity/transport failures become a dated hold
+        record['error'] = str(exc)[:240]
+    return record
 
 
 def fetch_jpy_ny(dates, record, at=None):
-    """Use the verified hourly instrument directly; don't gate it on a daily bar."""
-    import yfinance as yf
-    from yfinance.exceptions import YFException
-    try:
-        ticker = yf.Ticker('JPY=X')
-        bars = ticker.history(start=min(dates), end=str(market.iso_day(max(dates)) + timedelta(days=2)),
-                              interval='1h', auto_adjust=False, repair=False, actions=False,
-                              timeout=8, raise_errors=True)
-        meta = ticker.history_metadata
-        if (meta.get('symbol') not in market.JPY_ALIASES or meta.get('instrumentType') != 'CURRENCY'
-                or meta.get('dataGranularity') not in {'1h', '60m'}):
-            raise ValueError('unexpected Yahoo USD/JPY hourly identity')
-        if bars.empty or getattr(bars.index, 'tz', None) is None:
-            raise ValueError('Yahoo USD/JPY furnished no timezone-aware hourly bars')
-        obs = {}
-        for day in dates:
-            start, end = market.jpy_ny_window(day)
-            if at is not None and end > market.timestamp(at):
-                continue
-            matching = bars.loc[bars.index == start]
-            if len(matching) != 1:
-                continue
-            try:
-                close = market.price(float(matching['Close'].iloc[0]))
-            except (KeyError, TypeError, ValueError):
-                continue
-            obs[day] = {'close': close, 'bar_started_at': start.astimezone(market.ATHENS).isoformat(),
-                        'bar_ended_at': end.astimezone(market.ATHENS).isoformat()}
-        missing = sorted(set(dates) - obs.keys())
-        record.update(observations=obs, missing=missing, fx_cut=market.JPY_NY_CUT,
-                      vendor_symbol=meta['symbol'], timezone=meta.get('exchangeTimezoneName'))
-        if missing:
-            record['error'] = 'exact USD/JPY bar ending at 16:00 New York unavailable: ' + ', '.join(missing)
-        else:
-            record['status'] = 'ok'
-    except (YFException, ValueError, OSError, KeyError, TypeError) as exc:
-        record['error'] = str(exc)[:240]
-    return record
+    """Compatibility wrapper for the USD/JPY 16:00 New York cut."""
+    return fetch_fx_ny('JPY=X', dates, record, at=at)
 
 
 CBOE_VIX_CSV = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'
@@ -209,14 +223,28 @@ def cnbc_previous_close(symbol: str, missing: list[str], dates: list[str], at,
         quote_time = datetime.fromisoformat(str(row['last_time']).replace('Z', '+00:00'))
     except (KeyError, ValueError):
         return {}
+    if quote_time.utcoffset() is None:
+        return {}
     local_day = quote_time.date()
     collection_day = at.astimezone(quote_time.tzinfo).date()
     before = [x for x in dates if x < collection_day.isoformat()]
     previous_session = max(before) if before else None
+    calendar = CASH_CAL.get(symbol)
     filled = {}
     for day in missing:
         expected = date.fromisoformat(day)
         if local_day == expected:
+            # A quote timestamp on the session date proves the session only
+            # after that venue's actual (possibly early) scheduled close.
+            if calendar is None:
+                continue
+            try:
+                hours, _ = market.session_dates(calendar, day)
+            except market.MarketDataError:
+                continue
+            close = hours['market_close'] + (timedelta(minutes=10) if symbol == '^HSI' else timedelta())
+            if quote_time.astimezone(timezone.utc) < close:
+                continue
             value = _cnbc_number(row.get('last'))
             field = 'last'
         elif collection_day == local_day and day == previous_session and expected < local_day:
@@ -263,9 +291,24 @@ def yahoo_meta_close(symbol, missing, dates, at, meta=None):
     last_day, prev_day = dates[-1], dates[-2]
     if quote_time.date().isoformat() != last_day:
         return {}
-    close_floor = time(17, 30) if str(meta.get('exchangeName', '')).upper() in (
-        'GER', 'XETRA', 'FRA') else time(16, 0)
-    if quote_time.time() < close_floor:
+    if quote_time > at.astimezone(quote_time.tzinfo):
+        return {}
+    calendar = CASH_CAL.get(symbol)
+    if calendar is not None:
+        try:
+            hours, prior = market.session_dates(calendar, last_day)
+            if prior != prev_day:
+                return {}
+            close_floor = hours['market_close'].astimezone(quote_time.tzinfo).time()
+            close_at = hours['market_close']
+        except market.MarketDataError:
+            return {}
+    else:
+        close_floor = time(17, 30) if str(meta.get('exchangeName', '')).upper() in (
+            'GER', 'XETRA', 'FRA') else time(16, 0)
+        close_at = None
+    if quote_time.time() < close_floor or (
+            close_at is not None and quote_time.astimezone(timezone.utc) < close_at):
         return {}
     filled = {}
     if last_day in missing:
@@ -276,24 +319,20 @@ def yahoo_meta_close(symbol, missing, dates, at, meta=None):
     if change is None:
         change = meta.get('regularMarketChange')
     pct = meta.get('regularMarketChangePercent')
-    if prev_day in missing and change is not None:
+    if prev_day in missing and change is not None and pct is not None:
         try:
             change_value = float(change)
+            pct_value = float(pct)
             previous = market.price(price - change_value)
-        except (TypeError, ValueError):
+            implied = (price / previous - 1.0) * 100.0
+            consistent = isfinite(pct_value) and abs(implied - pct_value) <= 0.05
+        except (TypeError, ValueError, ZeroDivisionError):
             previous = None
-        if previous is not None and previous > 0:
-            consistent = True
-            if pct is not None:
-                try:
-                    implied = (price / previous - 1.0) * 100.0
-                    consistent = abs(implied - float(pct)) <= 0.05
-                except (TypeError, ValueError, ZeroDivisionError):
-                    consistent = False
-            if consistent:
-                filled[prev_day] = {
-                    'close': previous, 'provider': 'Yahoo', 'symbol': symbol,
-                    'field': 'regularMarketPrice-change', 'quote_time': quote_time.isoformat()}
+            consistent = False
+        if previous is not None and previous > 0 and consistent:
+            filled[prev_day] = {
+                'close': previous, 'provider': 'Yahoo', 'symbol': symbol,
+                'field': 'regularMarketPrice-change', 'quote_time': quote_time.isoformat()}
     return filled
 
 
@@ -325,8 +364,8 @@ def fetch_yahoo(symbol, calendar, dates, *, at=None):
               'expected': dates, 'observations': {}, 'status': 'missing', 'missing': dates}
     if len(dates) != 2:
         return record | {'error': 'two completed sessions required'}
-    if symbol == 'JPY=X':
-        return fetch_jpy_ny(dates, record, at)
+    if symbol in market.FX_ALIASES:
+        return fetch_fx_ny(symbol, dates, record, at)
     start, end = dates[0], str(market.iso_day(dates[-1]) + timedelta(days=1))
     exact = [(d, str(market.iso_day(d) + timedelta(days=1))) for d in dates]
     windows = [(start, end), (str(market.iso_day(start) - timedelta(days=4)),
@@ -496,9 +535,33 @@ def fetch_fred(start, end):
     return observations, urls, '; '.join(faults)[:1500] or None
 
 
-def collect(at, out, contracts, *, symbols=None):
+def load_early_prices(path, issue_day):
+    """Read-only load of a verified pre-06:30 early-prices package for the report."""
+    from early_prices import load_early_prices as _load
+    return _load(path, issue_day)
+
+
+def _early_prices_block(at, early_prices):
+    from early_prices import verify_early_package
+    issue = at.astimezone(market.ATHENS).date().isoformat()
+    if early_prices is None:
+        return {'status': 'not_acquired'}
+    if isinstance(early_prices, (str, Path)):
+        package = load_early_prices(early_prices, issue)
+    elif isinstance(early_prices, dict):
+        package = verify_early_package(early_prices, issue)
+    else:
+        raise ValueError('early prices must be a package mapping or path')
+    return {'status': 'verified', 'issue_day': package['issue_day'],
+            'available_at': package['available_at'],
+            'early_prices': package['early_prices'],
+            'numbers': package}
+
+
+def collect(at, out, contracts, *, symbols=None, early_prices=None, include_live=True):
     at = at.astimezone(market.ATHENS)
     day = at.date()
+    early_block = _early_prices_block(at, early_prices)
     # Contracts must be the ones front on the covered session, not on the
     # collection day: a contract that expires today would otherwise block a
     # morning edition that reports yesterday's close.
@@ -584,15 +647,21 @@ def collect(at, out, contracts, *, symbols=None):
     missing_yahoo = [s for s, row in yahoo.items() if row['status'] != 'ok']
     missing_spreads = [s for s in FRED if not series.get(s)]
     # Live Asia indices and US futures at collection time (snapshot only; the
-    # edition shows them with their quote times or omits them honestly).
+    # edition shows them with their quote times or omits them honestly). Before
+    # 06:30 the early-prices path explicitly disables this live probe: prior
+    # session closes must not depend on live Asian quotes.
     from make_daily import _snapshots
-    live, live_omissions = _snapshots(day.isoformat(), contracts, at.astimezone(market.ATHENS))
+    if include_live:
+        live, live_omissions = _snapshots(day.isoformat(), contracts, at.astimezone(market.ATHENS))
+    else:
+        live, live_omissions = None, None
     status = 'partial' if (missing_yahoo or missing_rates or missing_spreads or missing_contracts) else 'ok'
     report = {'schema': 1, 'role': 'local_market_input_only', 'status': status, 'started_at': at.isoformat(),
               'finished_at': datetime.now(market.ATHENS).isoformat(), 'yahoo': yahoo,
               'missing_yahoo': missing_yahoo, 'missing_contracts': missing_contracts,
               'vix_source': vix_source,
               'holiday_context': holiday_context(at),
+              'early_prices': early_block,
               'live': live, 'live_omissions': live_omissions,
               'treasury': {'source': treasury['source'], 'rows': treasury['rows'],
                            'curve_dates': rate_dates, 'missing_curve': missing_rates,
@@ -638,9 +707,12 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT / 'outputs' / 'market-data')
     parser.add_argument('--contracts', type=Path, default=ROOT / 'assets' / 'market-futures.json')
     parser.add_argument('--chat-summary', action='store_true', help='deliver the local result status, not a report')
+    parser.add_argument('--early-prices', type=Path,
+                        help='read-only pre-06:30 verified early-prices package (validated)')
     args = parser.parse_args()
     config = json.loads(args.contracts.read_text(encoding='utf-8')) if args.contracts.is_file() else {}
-    path, report = collect(datetime.now(market.ATHENS), args.out, config.get('contracts', {}))
+    path, report = collect(datetime.now(market.ATHENS), args.out, config.get('contracts', {}),
+                           early_prices=args.early_prices)
     if args.chat_summary:
         # Delivery of an incomplete snapshot's status is successful; the JSON
         # remains partial. The direct data CLI keeps the non-zero partial exit.

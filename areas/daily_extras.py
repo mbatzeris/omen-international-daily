@@ -30,6 +30,8 @@ GR_MONTHS = {'January': 'Ιαν.', 'February': 'Φεβ.', 'March': 'Μάρ.', 'A
              'June': 'Ιούν.', 'July': 'Ιούλ.', 'August': 'Αύγ.', 'September': 'Σεπ.', 'October': 'Οκτ.',
              'November': 'Νοέ.', 'December': 'Δεκ.'}
 GR_DAYS = {'Mon': 'Δευ.', 'Tue': 'Τρι.', 'Wed': 'Τετ.', 'Thu': 'Πέμ.', 'Fri': 'Παρ.', 'Sat': 'Σάβ.', 'Sun': 'Κυρ.'}
+REGIONS = {'EUR': 'Ευρωζώνη', 'USD': 'ΗΠΑ', 'GBP': 'Βρετανία',
+           'JPY': 'Ιαπωνία', 'CNY': 'Κίνα', 'CHF': 'Ελβετία'}
 
 
 def gr_num(value: float, dp: int = 2) -> str:
@@ -426,46 +428,93 @@ def forecast_cell(value) -> str:
     return text or '—'
 
 
-def forward_rows(issue: date, events: list[dict]) -> tuple[list[list[str]], list[dict]]:
-    regions = {'EUR': 'Ευρωζώνη', 'USD': 'ΗΠΑ', 'GBP': 'Βρετανία',
-               'JPY': 'Ιαπωνία', 'CNY': 'Κίνα', 'CHF': 'Ελβετία'}
+def _row_date(day_text: str, issue: date) -> date:
+    """Infer the calendar year of a ``Δευ. 08/01`` row around the issue date."""
+    match = re.fullmatch(r'\S+\s+(\d{1,2})/(\d{1,2})', str(day_text).strip())
+    if not match:
+        return issue
+    day, month = int(match.group(1)), int(match.group(2))
+    for year in (issue.year, issue.year + 1):
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            continue
+        if candidate >= issue - timedelta(days=7):
+            return candidate
+    return issue
+
+
+def _row_key(row: list[str]) -> tuple[str, ...]:
+    return tuple(str(cell).strip().casefold() for cell in row[:4])
+
+
+def forward_rows(issue: date, events: list[dict], *, fetch_issuers: bool = True,
+                 existing_rows: list[list[str]] | None = None) -> tuple[list[list[str]], list[dict]]:
+    """Build the dated calendar table deterministically.
+
+    Reviewed watch events are authoritative; already verified rows supplied in
+    ``existing_rows`` (for example BLS/Fed entries from the extras pass) are
+    preserved. The pure replay path disables live issuer fetches.
+    """
     week_end = (issue + timedelta(days=4 - issue.weekday())).isoformat()
-    rows, sources = [], []
-    order = []
-    for event in events:
-        if (not issue.isoformat() <= event['date'] <= week_end
-                or event['impact'] not in ('High', 'Medium')
-                or event['country'] not in regions):
+    entries, sources, seen = [], [], set()
+    for index, event in enumerate(events):
+        if (not issue.isoformat() <= str(event.get('date', '')) <= week_end
+                or event.get('impact') not in ('High', 'Medium')
+                or event.get('country') not in REGIONS):
             continue
         stamp = datetime.fromisoformat(event['athens_at'])
         title = EVENT_EL.get(event['name'], event['name'])
         if title.startswith('ECB President-Designate ') and title.endswith(' Speaks'):
             title = ('Ομιλία του ορισθέντος προέδρου της ΕΚΤ '
                      + title[len('ECB President-Designate '):-len(' Speaks')])
-        rows.append([gr_day(stamp.date()), stamp.strftime('%H:%M'),
-                     regions.get(event['country'], event['country']),
-                     title, forecast_cell(event.get('forecast'))])
-        order.append((stamp.date(), stamp.strftime('%H:%M')))
+        row = [gr_day(stamp.date()), stamp.strftime('%H:%M'),
+               REGIONS.get(event['country'], event['country']),
+               title, forecast_cell(event.get('forecast'))]
+        entries.append((stamp.date(), stamp.strftime('%H:%M'), event['name'], row))
+        seen.add(_row_key(row))
         sources.append({'publisher': 'Forex Factory', 'url': FF_FEED})
-    try:
-        day = next_employment_report(issue)
-        if day:
-            rows.append([gr_day(day), athens_time(day, 8, 30, 'America/New_York'), 'ΗΠΑ',
-                         'Έκθεση απασχόλησης', '—'])
-            order.append((day, rows[-1][1]))
-            sources.append({'publisher': 'U.S. Bureau of Labor Statistics', 'url': BLS_SCHEDULE})
-    except Exception:  # noqa: BLE001 - the schedule page is best effort
-        pass
-    try:
-        day = next_fomc_decision(issue)
-        if day:
-            rows.append([gr_day(day), athens_time(day, 14, 0, 'America/New_York'), 'ΗΠΑ', 'Απόφαση Fed', '—'])
-            order.append((day, rows[-1][1]))
-            sources.append({'publisher': 'Federal Reserve', 'url': FED_CALENDAR})
-    except Exception:  # noqa: BLE001
-        pass
-    ordered = sorted(zip(order, rows, strict=True), key=lambda pair: pair[0])
-    return [row for _, row in ordered], sources
+    for index, raw in enumerate(existing_rows or []):
+        row = [str(cell) for cell in raw]
+        if len(row) < 4:
+            continue
+        key = _row_key(row)
+        if key in seen:
+            continue
+        seen.add(key)
+        when_date = _row_date(row[0], issue)
+        entries.append((when_date, str(row[1]), str(row[3]), row))
+    if fetch_issuers:
+        try:
+            day = next_employment_report(issue)
+            if day:
+                row = [gr_day(day), athens_time(day, 8, 30, 'America/New_York'), 'ΗΠΑ',
+                       'Έκθεση απασχόλησης', '—']
+                if _row_key(row) not in seen:
+                    seen.add(_row_key(row))
+                    entries.append((day, row[1], row[3], row))
+                    sources.append({'publisher': 'U.S. Bureau of Labor Statistics', 'url': BLS_SCHEDULE})
+        except Exception:  # noqa: BLE001 - the schedule page is best effort
+            pass
+        try:
+            day = next_fomc_decision(issue)
+            if day:
+                row = [gr_day(day), athens_time(day, 14, 0, 'America/New_York'), 'ΗΠΑ', 'Απόφαση Fed', '—']
+                if _row_key(row) not in seen:
+                    seen.add(_row_key(row))
+                    entries.append((day, row[1], row[3], row))
+                    sources.append({'publisher': 'Federal Reserve', 'url': FED_CALENDAR})
+        except Exception:  # noqa: BLE001
+            pass
+    entries.sort(key=lambda item: (item[0], item[1], str(item[2]).casefold(),
+                                   tuple(str(cell).casefold() for cell in item[3])))
+    return [item[3] for item in entries], sources
+
+
+def canonical_forward_rows(issue: date, events: list[dict],
+                           existing_rows: list[list[str]] | None = None) -> tuple[list[list[str]], list[dict]]:
+    """Pure, offline calendar canonicalisation used by rehearsal/render."""
+    return forward_rows(issue, events, fetch_issuers=False, existing_rows=existing_rows)
 
 
 def gr_day(day: date) -> str:
