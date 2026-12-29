@@ -14,7 +14,9 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 import daily_calendar as calendar
+import daily_data_pull as market_data
 import daily_dispatch as dispatch
+import daily_extras
 from make_daily import validate_market_data
 import write_daily as editor
 
@@ -37,8 +39,16 @@ def metric(event: dict, key: str) -> str:
     return val.replace('.', ',').replace('-', '−') if val is not None else '—'
 
 
-REGIONS = {'USD': 'ΗΠΑ', 'EUR': 'ΕΥΡΩΖΩΝΗ', 'GBP': 'ΒΡΕΤΑΝΙΑ'}
+REGIONS = {'USD': 'ΗΠΑ', 'EUR': 'ΕΥΡΩΖΩΝΗ', 'GBP': 'ΒΡΕΤΑΝΙΑ',
+           'JPY': 'ΙΑΠΩΝΙΑ', 'CNY': 'ΚΙΝΑ', 'CHF': 'ΕΛΒΕΤΙΑ'}
 IMPACTS = {'High': 'Υψηλή', 'Medium': 'Μεσαία'}
+
+
+def _source_publishers(line: str) -> list[str]:
+    text = str(line or '').strip()
+    if text.startswith('Πηγές:'):
+        text = text[len('Πηγές:'):].strip()
+    return [part.strip() for part in text.rstrip('.').split('·') if part.strip()]
 
 
 def with_calendar(payload: dict, checked: dict) -> dict:
@@ -48,40 +58,55 @@ def with_calendar(payload: dict, checked: dict) -> dict:
     watch = []
     if checked['coverage']['watch.US']['status'] == 'market_closed':
         watch.append(['Wall Street:', ' Κλειστή σήμερα σύμφωνα με το επίσημο ημερολόγιο του NYSE.'])
-    # Self-contained calendar table: one row per reviewed watch event.
+    # Self-contained calendar table: one chronological row per reviewed watch event.
+    watch_events = sorted(checked['watch'], key=lambda event: (
+        datetime.fromisoformat(event['athens_at']), str(event.get('name', '')).casefold(),
+        str(event.get('id', ''))))
     calendar_rows = [[f"{datetime.fromisoformat(event['athens_at']):%H:%M}",
                       REGIONS.get(event.get('country', ''), '—'), event['name'],
                       metric(event, 'prior'), metric(event, 'consensus'),
                       IMPACTS.get(event.get('impact', ''), '—')]
-                     for event in checked['watch']]
+                     for event in watch_events]
     calendar_source = ' · '.join(dict.fromkeys(event['source']['publisher']
-                                               for event in checked['watch']))
+                                               for event in watch_events))
     previous = checked['previous']
     rows = [[event['name'], event['period'], metric(event, 'prior'), metric(event, 'consensus'),
              metric(event, 'actual'), event['unit']] for event in previous]
     sources = dict.fromkeys(f"{event['source']['publisher']}, {datetime.fromisoformat(event['athens_at']):%d/%m}"
                             for event in previous)
+    issue = date.fromisoformat(checked['issue_date'])
     edition = payload | {'watch': watch + payload['watch'],
                          'calendar_rows': calendar_rows,
-                         'calendar_date': date.fromisoformat(checked['issue_date']).strftime('%d/%m/%Y'),
-                         'calendar_source': calendar_source}
-    # The PDF renders the calendar from forward_rows; when the extras pass did
-    # not supply them, derive them from the reviewed calendar packet so the
-    # section can never vanish silently.
-    if not edition.get('forward_rows') and checked.get('watch'):
-        import daily_extras
-        events = [{'name': event['name'], 'country': event.get('country', ''),
-                   'impact': event.get('impact', ''),
-                   'forecast': metric(event, 'consensus'),
-                   'previous': metric(event, 'prior'),
-                   'date': datetime.fromisoformat(event['athens_at']).date().isoformat(),
-                   'athens_at': event['athens_at']} for event in checked['watch']]
-        fwd_rows, fwd_sources = daily_extras.forward_rows(
-            date.fromisoformat(checked['issue_date']), events)
-        if fwd_rows:
-            edition['forward_rows'] = fwd_rows
-            edition['forward_source'] = 'Πηγές: ' + ' · '.join(
-                dict.fromkeys(src['publisher'] for src in fwd_sources)) + '.'
+                         'calendar_date': issue.strftime('%d/%m/%Y'),
+                         'calendar_source': calendar_source or payload.get('calendar_source', '')}
+    # One canonical deterministic dated calendar: reviewed watch events are
+    # canonical; verified extras rows already in the payload are preserved
+    # without contacting any live issuer during rehearsal/render.
+    events = [{'name': event['name'], 'country': event.get('country', ''),
+               'impact': event.get('impact', ''),
+               'forecast': metric(event, 'consensus'),
+               'previous': metric(event, 'prior'),
+               'date': datetime.fromisoformat(event['athens_at']).date().isoformat(),
+               'athens_at': event['athens_at']} for event in watch_events]
+    existing_rows = payload.get('forward_rows') or []
+    fwd_rows, fwd_sources = daily_extras.canonical_forward_rows(issue, events, existing_rows)
+    if fwd_rows:
+        edition['forward_rows'] = fwd_rows
+        publishers = _source_publishers(payload.get('forward_source', ''))
+        for source in fwd_sources:
+            if source['publisher'] not in publishers:
+                publishers.append(source['publisher'])
+        if publishers:
+            edition['forward_source'] = 'Πηγές: ' + ' · '.join(publishers) + '.'
+    coverage = checked.get('coverage') or {}
+    sourced = all(coverage.get(slot, {}).get('status') in ('reviewed', 'market_closed')
+                  for slot in ('watch.US', 'watch.EU'))
+    if fwd_rows or calendar_rows:
+        edition['calendar_status'] = 'events'
+    elif sourced:
+        edition['calendar_status'] = 'empty_verified'
+    else:
+        edition['calendar_status'] = 'unavailable'
     # The issuer "previous" packet only replaces econ rows when the payload has
     # no verified econ evidence of its own (daily_extras econ.json).
     if rows and not payload.get('econ_head'):
@@ -105,12 +130,26 @@ def run(payload_file: Path, market_file: Path, calendar_file: Path, out: Path, *
             as_of = ceiling
     evidence = json.loads(market_file.read_bytes())
     if evidence.get('venue_dated') is True:
-        plan = calendar.select_sessions(issue)
-        session = plan.completed['XNYS'].day.isoformat()
-        for symbol, venue in {'^GSPC': 'XNYS', '^IXIC': 'XNAS', '^STOXX50E': 'SX5E',
-                              '^GDAXI': 'XETR', '^FCHI': 'XPAR', '^FTSE': 'XLON'}.items():
-            if evidence['session'][symbol]['date'] != plan.completed[venue].day.isoformat():
-                raise ValueError(f'{symbol}: market evidence disagrees with independent calendar')
+        # Venue-dated evidence carries each row's own completed session. Check it
+        # against the same per-venue calendars used by the data layer (an
+        # exchange holiday such as Eurex 24/12 differs from the benchmark
+        # calendar), not against one regional plan or common_session fallback.
+        at_raw = evidence.get('collected_at')
+        at = (datetime.fromisoformat(at_raw).astimezone(calendar.ATHENS)
+              if at_raw else datetime.combine(issue, time(8, 40), calendar.ATHENS))
+        venues = {'^GSPC': 'NYSE', '^IXIC': 'NASDAQ', '^STOXX50E': 'EUREX',
+                  '^GDAXI': 'XETR', '^FCHI': 'XPAR', '^FTSE': 'LSE'}
+        expected = {}
+        for symbol, calendar_name in venues.items():
+            found = market_data.completed(calendar_name, at)
+            if len(found) != 2:
+                raise ValueError(f'{symbol}: independent venue calendar lacks two completed sessions')
+            expected[symbol] = found
+        session = expected['^GSPC'][-1]
+        for symbol, found in expected.items():
+            row = evidence['session'].get(symbol)
+            if not isinstance(row, dict) or row.get('date') != found[-1] or row.get('prev_date') != found[-2]:
+                raise ValueError(f'{symbol}: market evidence disagrees with independent calendar (venue-dated)')
     else:
         session = common_session(issue)
     if out.name != issue.isoformat() or payload['report_date'] != session:

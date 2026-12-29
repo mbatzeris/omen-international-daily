@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -79,6 +80,50 @@ def escape_amp(node):
     if isinstance(node, dict):
         return {k: escape_amp(v) for k, v in node.items()}
     return node
+
+
+FALSE_EMPTY_CLAIM = re.compile(
+    r'(?i)(?:δεν\s+(?:έχει\s+προγραμματιστεί|υπάρχει|υπάρχουν)\s+'
+    r'(?:κάποιο\s+|κανένα\s+|κάποια\s+)?'
+    r'(?:προγραμματισμένο\s+|προγραμματισμένα\s+|προγραμματισμένη\s+)?'
+    r'(?:γεγονός|γεγονότα)\b'
+    r'(?:\s+για\s+(?:σήμερα|την\s+ημέρα|τη\s+συνεδρίαση))?'
+    r'|κανένα\s+προγραμματισμένο\s+γεγονός\b'
+    r'|no\s+scheduled\s+(?:events?|releases?)\b)'
+    r'[.!;]?')
+
+
+def has_calendar_events(data) -> bool:
+    return isinstance(data, dict) and bool(data.get('forward_rows') or data.get('calendar_rows'))
+
+
+def _strip_false_empty(text: str) -> str:
+    cleaned = FALSE_EMPTY_CLAIM.sub('', text)
+    if cleaned == text:
+        return text
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    cleaned = re.sub(r'\s+([.,;!?])', r'\1', cleaned)
+    cleaned = re.sub(r'([.!?])\s*[.!?]', r'\1', cleaned)
+    return ' '.join(cleaned.split())
+
+
+def sanitize_payload_text(data, *, events: bool | None = None):
+    """Remove a false 'no scheduled events' claim when the packet has events."""
+    if events is None:
+        events = has_calendar_events(data)
+    if not events:
+        return data
+
+    def walk(node):
+        if isinstance(node, str):
+            return _strip_false_empty(node)
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if isinstance(node, dict):
+            return {key: walk(value) for key, value in node.items()}
+        return node
+
+    return walk(data)
 
 
 def gr(text):
@@ -441,6 +486,7 @@ class TileGrid(Flowable):
 
 def build(data: dict, out_path: Path) -> Path:
     register_fonts(ASSETS)
+    data = sanitize_payload_text(data)
     S = []
     # ---------------------------------------------------------------- page 1
     S.append(Paragraph(data['theme_label'], S_LABEL))
@@ -541,32 +587,39 @@ def build(data: dict, out_path: Path) -> Path:
     comm_flow.append(Paragraph(data['comm_source'], S_SRC))
     S.append(KeepTogether(comm_flow))
 
-    if not data.get('forward_rows') and data.get('calendar_rows'):
-        # Fallback: reviewed calendar rows keep the section present even if the
-        # extras forward pass failed.
-        S.append(Spacer(1, 12))
-        S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))
-        S.append(Spacer(1, 2))
-        crows = [['Ώρα', 'Περιοχή', 'Γεγονός', 'Προηγ.', 'Εκτίμηση', 'Επίδραση']] + data['calendar_rows']
-        S.append(table(crows, [CW * 0.08, CW * 0.13, CW * 0.37, CW * 0.12, CW * 0.12, CW * 0.18],
-                       aligns={0: 'LEFT', 3: 'RIGHT', 4: 'RIGHT', 5: 'LEFT'}))
-        if data.get('calendar_source'):
-            S.append(Paragraph('Πηγή: ' + data['calendar_source'], S_SRC))
-    if data.get('forward_rows'):
-        S.append(Spacer(1, 12))
-        S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))
-        S.append(Spacer(1, 2))
-        wide = any(len(row) > 4 for row in data['forward_rows'])
+    fwd_rows = data.get('forward_rows') or []
+    calendar_rows = data.get('calendar_rows') or []
+    calendar_status = data.get('calendar_status')
+    if not calendar_status:
+        if fwd_rows or calendar_rows or data.get('forward_source') or data.get('calendar_source'):
+            calendar_status = 'events' if (fwd_rows or calendar_rows) else 'unavailable'
+        else:
+            calendar_status = 'unavailable'
+    S.append(Spacer(1, 12))
+    S.append(Paragraph('ΗΜΕΡΟΛΟΓΙΟ', S_LABEL))
+    S.append(Spacer(1, 2))
+    if fwd_rows:
+        wide = any(len(row) > 4 for row in fwd_rows)
         if wide:
-            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός', 'Εκτίμηση']] + data['forward_rows']
+            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός', 'Εκτίμηση']] + fwd_rows
             S.append(table(frows, [CW * 0.14, CW * 0.08, CW * 0.13, CW * 0.48, CW * 0.17],
                            aligns={0: 'LEFT', 1: 'LEFT', 2: 'LEFT', 4: 'RIGHT'}))
         else:
-            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός']] + data['forward_rows']
+            frows = [['Ημέρα', 'Ώρα', 'Περιοχή', 'Γεγονός']] + fwd_rows
             S.append(table(frows, [CW * 0.17, CW * 0.09, CW * 0.15, CW * 0.59],
                            aligns={0: 'LEFT', 1: 'LEFT', 2: 'LEFT'}))
         if data.get('forward_source'):
             S.append(Paragraph(data['forward_source'], S_SRC))
+    elif calendar_rows:
+        crows = [['Ώρα', 'Περιοχή', 'Γεγονός', 'Προηγ.', 'Εκτίμηση', 'Επίδραση']] + calendar_rows
+        S.append(table(crows, [CW * 0.08, CW * 0.13, CW * 0.37, CW * 0.12, CW * 0.12, CW * 0.18],
+                       aligns={0: 'LEFT', 3: 'RIGHT', 4: 'RIGHT', 5: 'LEFT'}))
+        if data.get('calendar_source'):
+            S.append(Paragraph('Πηγή: ' + data['calendar_source'], S_SRC))
+    elif calendar_status == 'empty_verified':
+        S.append(Paragraph('Κανένα προγραμματισμένο γεγονός.', S_BODY))
+    else:
+        S.append(Paragraph('Το ημερολόγιο δεν είναι διαθέσιμο από τις ελεγμένες πηγές.', S_BODY))
     # flow keeps the calendar with its table; no forced break before the disclosure
 
     S.append(Spacer(1, 10))

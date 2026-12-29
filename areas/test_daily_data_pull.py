@@ -8,6 +8,25 @@ import daily_data_pull as pull
 
 
 class DataPullTests(unittest.TestCase):
+    def test_forex_reference_calendar_excludes_fixed_christmas_and_new_year(self):
+        for holiday in ('2025-12-25', '2026-01-01', '2026-12-25', '2027-01-01'):
+            self.assertNotIn(holiday, pull.market.schedule('FOREX', holiday, holiday))
+            self.assertTrue(pull.market.no_daily_reference('FOREX', holiday))
+        # 25/12 issue: latest completed pair skips Christmas, keeping 24/12 and 23/12.
+        at = datetime(2026, 12, 25, 8, 40, tzinfo=pull.market.ATHENS)
+        self.assertEqual(pull.completed('FOREX', at), ['2026-12-23', '2026-12-24'])
+        # 28/12 issue: the Christmas closure is already behind us; no Friday fallback.
+        at = datetime(2026, 12, 28, 8, 40, tzinfo=pull.market.ATHENS)
+        self.assertEqual(pull.completed('FOREX', at), ['2026-12-23', '2026-12-24'])
+        # 4/1/2027 issue: New Year's Day is excluded, not treated as a Monday gap.
+        at = datetime(2027, 1, 4, 8, 40, tzinfo=pull.market.ATHENS)
+        self.assertEqual(pull.completed('FOREX', at), ['2026-12-30', '2026-12-31'])
+        # The closure is fixed to the calendar date, not an ordinary weekday.
+        self.assertFalse(pull.market.no_daily_reference('FOREX', '2026-12-24'))
+        self.assertFalse(pull.market.no_daily_reference('FOREX', '2026-12-28'))
+        # Another calendar is untouched.
+        self.assertIn('2026-12-24', pull.market.schedule('NYSE', '2026-12-24', '2026-12-24'))
+
     def test_yahoo_exact_day_retry_recovers_one_missing_close(self):
         from pandas import DataFrame, DatetimeIndex
         first, second = '2026-11-25', '2026-11-26'

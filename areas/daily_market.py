@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo
 ATHENS = ZoneInfo('Europe/Athens')
 NEW_YORK = ZoneInfo('America/New_York')
 JPY_ALIASES = frozenset({'JPY=X', 'USDJPY=X'})
+FX_ALIASES = {'JPY=X': JPY_ALIASES, 'EURUSD=X': frozenset({'EURUSD=X'})}
 JPY_NY_CUT = 'ny_1600'
+FX_NY_CUT = 'ny_1600'
 US_FUTURES = {'ES': 'S&P 500', 'NQ': 'Nasdaq 100', 'YM': 'Dow Jones'}
 # Yahoo .NYM BZ is NYMEX Last Day Financial Brent, not ICE Brent.
 # The NYMEX energy calendar supplies session dates; the CME notice supplies
@@ -24,16 +26,52 @@ FUTURE_CAL = {'BZ': 'CMEGlobex_CL', 'CL': 'CMEGlobex_CL', 'GC': 'CMEGlobex_GC',
               'SI': 'CMEGlobex_SI', **{k: 'CME Globex Equity' for k in US_FUTURES}}
 SUFFIX = dict(BZ='NYM', CL='NYM', GC='CMX', SI='CMX', ES='CME', NQ='CME', YM='CBT')
 MONTH_CODES = 'FGHJKMNQUVXZ'
+# Official contract-specification pages backing each supported roll rule. A root
+# outside this registry has no supported expiry source and fails closed.
+ROLL_SOURCE_URLS = {
+    'BZ': 'https://www.cmegroup.com/markets/energy/crude-oil/brent-crude-oil-last-day/specs.html',
+    'CL': 'https://www.cmegroup.com/markets/energy/crude-oil/light-sweet-crude.calendar.html',
+    'GC': 'https://www.cmegroup.com/markets/metals/precious/gold/calendar',
+    'SI': 'https://www.cmegroup.com/markets/metals/precious/silver/calendar',
+    'ES': 'https://www.cmegroup.com/ja/markets/equities/sp/e-mini-sandp500.calendar.html',
+    'NQ': 'https://www.cmegroup.com/markets/equities/nasdaq/e-mini-nasdaq-100.calendar.html',
+    'YM': ('https://www.cmegroup.com/content/cmegroup/cn-t/markets/equities/'
+           'dow-jones/e-mini-dow.calendar.html'),
+}
 MAX_QUOTE_AGE = timedelta(minutes=30)
 # Globex can trade even without a normal daily settlement reference. Keep the
 # market hours for live quotes, and exclude only verified no-settlement dates.
-# CME Group: Thanksgiving Day Holiday 11/26/2026 Settlement Times.
-_CME_NO_SETTLEMENT = {'2026-11-26'}
+# CME Group holiday settlement notices: on these trade dates CME Group states
+# it will not derive/disseminate settlement prices for CME, CBOT, NYMEX or
+# COMEX (2026 Good Friday copies the prior day's values, which is a stale
+# reference, not a 3 April close). Source:
+# https://www.cmegroup.com/trading-hours.html#trading-holiday-hours
+_CME_NO_SETTLEMENT = frozenset({
+    # 2025 U.S. holidays (kept for historical replays)
+    '2025-01-01', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
+    '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
+    # 2026 U.S. holidays
+    '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
+    '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+    # 2027 U.S. holidays
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31',
+    '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+})
 _CME_CALENDARS = set(FUTURE_CAL.values())
+# FOREX's reference calendar has fixed full-day closures on Christmas Day and
+# New Year's Day (actual local calendar dates, never a weekday proxy). The
+# installed calendar marks them as sessions; drop only these fixed dates so a
+# missing provider bar still holds instead of falling back to another weekday.
+_FOREX_FIXED_CLOSED = frozenset({(1, 1), (12, 25)})
 
 
 def no_daily_reference(calendar, day):
-    return calendar in _CME_CALENDARS and day in _CME_NO_SETTLEMENT
+    if calendar in _CME_CALENDARS and day in _CME_NO_SETTLEMENT:
+        return True
+    if calendar == 'FOREX':
+        parsed = iso_day(day) if isinstance(day, str) else day
+        return (parsed.month, parsed.day) in _FOREX_FIXED_CLOSED
+    return False
 
 
 class MarketDataError(ValueError):
@@ -65,6 +103,11 @@ def jpy_ny_window(session):
     return end - timedelta(hours=1), end
 
 
+def ny_1600_window(session):
+    """The one-hour New York close window; FX keeps 16:00 NY on equity early-close days."""
+    return jpy_ny_window(session)
+
+
 def price(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value <= 0:
         raise MarketDataError(f'missing or invalid price: {value!r}')
@@ -76,31 +119,98 @@ def _month_days(year, month):
     return [date(year, month, day) for day in range(1, _calendar.monthrange(year, month)[1] + 1)]
 
 
-def _business_days_before(day, count):
-    current = day
-    seen = 0
-    while seen < count:
-        current -= timedelta(days=1)
-        if current.weekday() < 5:
-            seen += 1
-    return current
+def roll_source(root):
+    """Official expiry source for a supported futures root; unknown roots fail closed."""
+    if root not in ROLL_SOURCE_URLS or root not in FUTURE_CAL:
+        raise MarketDataError(f'{root}: no supported exchange expiry source')
+    return ROLL_SOURCE_URLS[root]
+
+
+def _roll_sessions(root, start, end):
+    """Exchange sessions for expiry arithmetic: holidays and no-settlement days excluded."""
+    roll_source(root)
+    calendar = FUTURE_CAL[root]
+    sessions = schedule(calendar, start, end)
+    return [iso_day(day) for day in sorted(sessions)
+            if not no_daily_reference(calendar, day)]
+
+
+def _london_sessions(start, end):
+    """London business days from the LSE calendar (holidays excluded, early closes kept)."""
+    return sorted(iso_day(day) for day in schedule('LSE', start, end))
+
+
+def _brent_expiry(year, month):
+    """CME BZ (product 424) termination: two months prior, London business days.
+
+    Official spec: the February contract terminates on the second-last London
+    business day of the month two months prior; other months on the last London
+    business day of that month. If that date is the London business day before
+    New Year's Day, it moves to the preceding London business day.
+    """
+    target_month = month - 2
+    target_year = year
+    while target_month <= 0:
+        target_month += 12
+        target_year -= 1
+    first = date(target_year, target_month, 1)
+    last_day = (date(target_year + (target_month == 12), target_month % 12 + 1, 1)
+                - timedelta(days=1))
+    sessions = [day for day in _london_sessions(first, last_day)
+                if day.year == target_year and day.month == target_month]
+    if len(sessions) < 2:
+        raise MarketDataError(f'BZ: fewer than two London business days in '
+                              f'{target_year}-{target_month:02d}')
+    candidate = sessions[-2] if month == 2 else sessions[-1]
+    # New Year's exception applies only when December is the target month: the
+    # London business day immediately preceding New Year's Day is the last session.
+    if target_month == 12 and candidate == sessions[-1]:
+        earlier = [day for day in sessions if day < candidate]
+        if not earlier:
+            raise MarketDataError(f'BZ: no London business day before New Year {candidate}')
+        candidate = earlier[-1]
+    return candidate
 
 
 def contract_expiry(root, year, month):
-    """Last-trade date by contract rule (delivery month -> date)."""
-    if root in US_FUTURES:
-        import calendar as _calendar
-        weeks = _calendar.monthcalendar(year, month)
-        fridays = [week[4] for week in weeks if week[4]]
-        return date(year, month, fridays[2])
-    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+    """Last-trade date by exchange-aware rule (holidays shift the boundary)."""
+    roll_source(root)
+    calendar = FUTURE_CAL[root]
     if root == 'BZ':
-        days = [d for d in _month_days(prev_year, prev_month) if d.weekday() < 5]
-        return days[-1]
+        return _brent_expiry(year, month)
+    if root in US_FUTURES:
+        fridays = [d for d in _month_days(year, month) if d.weekday() == 4]
+        if len(fridays) < 3:
+            raise MarketDataError(f'{root}: no third Friday in {year}-{month:02d}')
+        nominal = fridays[2]
+        sessions = _roll_sessions(root, nominal - timedelta(days=14), nominal + timedelta(days=1))
+        if nominal in sessions:
+            return nominal
+        earlier = [day for day in sessions if day < nominal]
+        if not earlier:
+            raise MarketDataError(f'{root}: no session before holiday expiry {nominal}')
+        return earlier[-1]
+    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
     if root == 'CL':
-        return _business_days_before(date(prev_year, prev_month, 25), 3)
+        day25 = date(prev_year, prev_month, 25)
+        sessions = _roll_sessions(root, day25 - timedelta(days=20), day25)
+        if day25 in sessions:
+            anchor = day25
+        else:
+            prior = [d for d in sessions if d < day25]
+            if not prior:
+                raise MarketDataError(f'{root}: no session before the 25th')
+            anchor = prior[-1]
+        earlier = [d for d in sessions if d < anchor]
+        if len(earlier) < 3:
+            raise MarketDataError(f'{root}: not enough sessions before {anchor} for third-day rule')
+        return earlier[-3]
     if root in ('GC', 'SI'):
-        days = [d for d in _month_days(year, month) if d.weekday() < 5]
+        days = _roll_sessions(root, date(year, month, 1),
+                              date(year, month, 1) + timedelta(days=40))
+        days = [d for d in days if d.month == month and d.year == year]
+        if len(days) < 3:
+            raise MarketDataError(f'{root}: fewer than three {year}-{month:02d} sessions')
         return days[-3]
     raise MarketDataError(f'{root}: no expiry rule')
 
@@ -154,6 +264,15 @@ def contract_spec(root, cfg, as_of):
     earliest = maturity - timedelta(days=70 if root == 'BZ' else 32 if root == 'CL' else 0)
     if not earliest <= last_trade <= maturity.replace(day=28) + timedelta(days=3) or last_trade <= as_of:
         raise MarketDataError(f'{symbol}: expired on/before {as_of} or inconsistent last-trade date')
+    if root == 'BZ':
+        sessions = _london_sessions(last_trade - timedelta(days=10),
+                                    last_trade + timedelta(days=10))
+    else:
+        sessions = _roll_sessions(root, last_trade - timedelta(days=10),
+                                  last_trade + timedelta(days=10))
+    if last_trade not in sessions:
+        raise MarketDataError(f'{symbol}: last_trade {last_trade} is not an exchange session '
+                              f'for {root} (holiday boundary)')
     if root in US_FUTURES and (last_trade - as_of).days < 8:
         raise MarketDataError(f'{symbol}: roll date reached (8 days before {last_trade}); '
                               'configure the next quarterly contract')
@@ -171,8 +290,12 @@ def schedule(calendar, start, end):
     # historical break columns. Cash pair/date checks depend only on the close.
     columns = ['market_open', 'market_close'] if calendar == 'XKRX' else None
     frame = cal.schedule(start, end, market_times=columns)
-    return {str(idx.date()): {col: ts.to_pydatetime() for col, ts in row.items() if ts == ts}
-            for idx, row in frame.iterrows()}
+    sessions = {str(idx.date()): {col: ts.to_pydatetime() for col, ts in row.items() if ts == ts}
+                for idx, row in frame.iterrows()}
+    if calendar == 'FOREX':
+        sessions = {day: hours for day, hours in sessions.items()
+                    if not no_daily_reference('FOREX', day)}
+    return sessions
 
 
 def calendar_version():
@@ -181,10 +304,14 @@ def calendar_version():
 
 
 def session_dates(calendar, day):
+    """Latest two daily-reference sessions on/before ``day`` (no-settlement excluded)."""
     sessions = schedule(calendar, iso_day(day) - timedelta(days=21), day)
+    sessions = {d: hours for d, hours in sessions.items()
+                if not no_daily_reference(calendar, d)}
     if day not in sessions or len(sessions) < 2:
         raise MarketDataError(f'{calendar}: no scheduled session or predecessor for {day}')
-    return sessions[day], sorted(sessions)[-2]
+    ordered = sorted(sessions)
+    return sessions[day], ordered[-2]
 
 
 def year_end(calendar, day):
@@ -204,6 +331,8 @@ def exact(series, day):
 
 def pair(symbol, calendar, bars, day, cutoff, lows=(), baseline_day=None):
     try:
+        if no_daily_reference(calendar, day):
+            raise MarketDataError(f'{day} has no daily settlement reference')
         hours, prior = session_dates(calendar, day)
         if cutoff < hours['market_close']:
             raise MarketDataError(f'{day} is not closed (scheduled {hours["market_close"].isoformat()})')

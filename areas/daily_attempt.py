@@ -189,6 +189,15 @@ def main(*, attempt: Path | None = None, progress: Progress | None = None) -> in
         dispatch._curve_only_treasury(json.loads(evidence.read_bytes()))
         snapshot_note = {'snapshot': snap_path.name, 'snapshot_at': snap['started_at'],
                          'snapshot_sha256': sha256(snap_path.read_bytes()).hexdigest()}
+        # Morning-numbers hook: build from frozen evidence, verify the payload,
+        # and only then write the package(s).  Missing sibling module is
+        # reported as unavailable, never treated as a verified package.
+        from daily_v2_numbers import verify_payload_file as numbers_hook
+        numbers_result = numbers_hook(
+            evidence, payload,
+            [ROOT / 'work/morning-numbers' / f'{issue}.json', bundle / 'morning-numbers.json'])
+        if numbers_result.get('status') == 'failed':
+            raise ValueError('morning numbers: ' + '; '.join(numbers_result.get('mismatches', [])[:6]))
         run(payload, evidence, bundle / 'calendar.json', attempt / 'rehearsal' / str(issue),
             extra_notes=snapshot_note, **({'progress': progress} if progress else {}))
         if progress:
@@ -298,9 +307,18 @@ def _worker(path: str, cutoff: str, ends: str) -> int:
     return main(attempt=attempt, progress=Progress(attempt, budget))
 
 
+def run_v2_scheduled(now=None, *, root=None) -> dict:
+    """Expose the v2 checkpointed runner from the legacy entry module."""
+    from daily_v2_runner import run_scheduled
+    return run_scheduled(now, root=root)
+
+
 if __name__ == '__main__':
     if len(sys.argv) == 1:
         raise SystemExit(scheduled_main())
     if len(sys.argv) == 5 and sys.argv[1] == '--attempt-worker':
         raise SystemExit(_worker(*sys.argv[2:]))
+    if sys.argv[1] == '--v2-scheduled':
+        from daily_v2_runner import scheduled_main as v2_scheduled_main
+        raise SystemExit(v2_scheduled_main(sys.argv[2:]))
     raise SystemExit('unexpected arguments')

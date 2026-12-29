@@ -1,8 +1,10 @@
 """Independent calendar gate for the 08:40 Athens international edition.
 
 The schedule selects dates to request, not proof that quotes were published.
-This is a bounded transcription of published calendars, not a live calendar
-feed. See MARKET_SOURCES; unreviewed dates fail instead of assuming weekdays.
+Exchange sessions come from the installed offline ``exchange_calendars``
+package, whose coverage rolls forward with the clock. Venue-specific known
+exceptions and conservative close checkpoints are applied on top; unsupported
+dates fail explicitly instead of assuming weekdays.
 """
 from __future__ import annotations
 
@@ -47,37 +49,30 @@ MARKET_SOURCES = MappingProxyType({
              'https://en.yna.co.kr/view/AEN20261105002700320'),  # reporting KRX's CSAT notice
 })
 
-# Include late 2025 for replays and the January comparison roll-in. Do not use
-# this bounded table as a generic rule for arbitrary years. Weekend holidays are
-# already closed; list observed weekday closures explicitly.
+# Oldest date kept for historical replays. Later support is bounded by the
+# installed exchange calendars' rolling offline range; never by weekday rule.
 _FIRST = date(2025, 11, 20)
-_LAST = date(2026, 12, 31)
-_US_CLOSED = '01-01 01-19 02-16 04-03 05-25 06-19 07-03 09-07 11-26 12-25'
-_STOXX_CLOSED = '01-01 04-03 04-06 12-25 12-26'
-_CLOSED_2026 = {
-    'XNYS': _US_CLOSED,
-    'XNAS': _US_CLOSED,
-    'SX5E': _STOXX_CLOSED,
-    'XETR': _STOXX_CLOSED + ' 05-01 12-24 12-31',
-    'XPAR': _STOXX_CLOSED + ' 05-01',
-    'XLON': '01-01 04-03 04-06 05-04 05-25 08-31 12-25 12-28',
-    'XTKS': '01-01 01-02 01-12 02-11 02-23 03-20 04-29 05-04 05-05 05-06 '
-            '07-20 08-11 09-21 09-22 09-23 10-12 11-03 11-23 12-31',
-    'XHKG': '01-01 02-17 02-18 02-19 04-03 04-06 04-07 05-01 05-25 06-19 07-01 10-01 10-19 12-25',
-    'XKRX': '01-01 02-16 02-17 02-18 03-02 05-01 05-05 05-25 06-03 07-17 08-17 '
-            '09-24 09-25 10-05 10-09 12-25 12-31',
+# Cash-session venue -> installed exchange_calendars calendar name. SX5E is the
+# STOXX benchmark calculation calendar, represented by XPAR with its known open
+# dates below; the installed package has no separate STOXX calendar.
+_CALENDARS = {
+    'XNYS': 'XNYS', 'XNAS': 'XNAS', 'SX5E': 'XPAR', 'XETR': 'XETR',
+    'XPAR': 'XPAR', 'XLON': 'XLON', 'XTKS': 'XTKS', 'XHKG': 'XHKG',
+    'XKRX': 'XKRX',
 }
-_CLOSED_2025 = {
-    'XNYS': '11-27 12-25', 'XNAS': '11-27 12-25', 'SX5E': '12-25 12-26',
-    'XETR': '12-24 12-25 12-26 12-31', 'XPAR': '12-25 12-26', 'XLON': '12-25 12-26',
-    'XTKS': '11-24 12-31', 'XHKG': '12-25 12-26', 'XKRX': '12-25 12-31',
+# Regular closing time in the venue timezone, used only to recognise an early
+# close from the installed calendar's scheduled close.
+_REGULAR_CLOSE = {
+    'XNYS': '16:00', 'XNAS': '16:00', 'XETR': '17:30', 'XPAR': '17:30',
+    'XLON': '16:30', 'XTKS': '15:30', 'XHKG': '16:00', 'XKRX': '15:30',
 }
-_CLOSED = {
-    venue: frozenset(date.fromisoformat(f'{year}-{md}')
-                     for year, table in ((2025, _CLOSED_2025), (2026, _CLOSED_2026))
-                     for md in table[venue].split())
-    for venue in MARKET_SOURCES
-}
+# Known venue exceptions that the installed calendars do not encode. SX5E
+# stays open on these month-days (e.g. 2026-05-01, 2026-12-24, 2026-12-31);
+# XKRX was closed on Constitution Day 2026-07-17 in the published schedule.
+_OPEN_EXCEPTIONS = frozenset({
+    ('SX5E', '05-01'), ('SX5E', '12-24'), ('SX5E', '12-31'),
+})
+_CLOSED_EXCEPTIONS = frozenset({('XKRX', date(2026, 7, 17))})
 # Core cash / benchmark window, not futures, extended trading or publication.
 # For closing auctions use a conservative checkpoint rather than claiming the
 # exact uncrossing. The Paris half-day checkpoint uses the end of the local day
@@ -90,13 +85,12 @@ _HOURS = {
     'XTKS': ('Asia/Tokyo', '15:30'), 'XHKG': ('Asia/Hong_Kong', '16:10'),
     'XKRX': ('Asia/Seoul', '15:30'),
 }
-_SHORT = {
-    'XNYS': ('13:00', '2025-11-28 2025-12-24 2026-11-27 2026-12-24'),
-    'XNAS': ('13:00', '2025-11-28 2025-12-24 2026-11-27 2026-12-24'),
-    'XETR': ('15:00', '2025-12-30 2026-12-30'),
-    'XPAR': ('23:59:59.999999', '2025-12-24 2025-12-31 2026-12-24 2026-12-31'),
-    'XLON': ('13:00', '2025-12-24 2025-12-31 2026-12-24 2026-12-31'),
-    'XHKG': ('12:10', '2025-12-24 2025-12-31 2026-02-16 2026-12-24 2026-12-31'),
+# Conservative early-close checkpoints matching the historical table. Venues
+# absent here use the calendar's own scheduled close time. SX5E is handled
+# separately: its benchmark calendar has no early-close checkpoint.
+_EARLY_CHECKPOINT = {
+    'XNYS': '13:00', 'XNAS': '13:00', 'XETR': '15:00',
+    'XPAR': '23:59:59.999999', 'XLON': '13:00', 'XHKG': '12:10',
 }
 _LATE = {
     ('XKRX', date(2026, 11, 19)): '16:30',  # College Scholastic Ability Test
@@ -123,19 +117,74 @@ class SessionPlan:
     comparison: Mapping[str, Session]
 
 
+def _exchange_calendar(venue: str):
+    """Return the installed offline calendar for a venue, or fail explicitly."""
+    name = _CALENDARS[venue]
+    try:
+        from exchange_calendars import get_calendar
+    except Exception as exc:
+        raise CalendarError('exchange_calendars is unavailable offline') from exc
+    try:
+        return get_calendar(name)
+    except Exception as exc:
+        raise CalendarError(f'{venue}: exchange calendar {name} unavailable: {exc}') from exc
+
+
+def _checked_calendar(venue: str, day: date):
+    calendar = _exchange_calendar(venue)
+    first = max(_FIRST, calendar.first_session.date())
+    last = calendar.last_session.date()
+    if not first <= day <= last:
+        raise CalendarError(f'{venue}: calendar date outside {first}..{last}: {day!r}')
+    return calendar
+
+
 def market_session(venue: str, day: date) -> Session | None:
     """Return a scheduled session, or None only for a verified closed date."""
     if venue not in _HOURS:
         raise CalendarError(f'unknown venue: {venue!r}')
-    if type(day) is not date or not _FIRST <= day <= _LAST:
-        raise CalendarError(f'{venue}: calendar date outside {_FIRST}..{_LAST}: {day!r}')
-    if day.weekday() >= 5 or day in _CLOSED[venue]:
+    if type(day) is not date:
+        raise CalendarError(f'{venue}: calendar date must be a date: {day!r}')
+    calendar = _checked_calendar(venue, day)
+    if day.weekday() >= 5:
         return None
-    tz, end = _HOURS[venue]
-    shortened = venue in _SHORT and day.isoformat() in _SHORT[venue][1].split()
-    end = _SHORT[venue][0] if shortened else _LATE.get((venue, day), end)
-    close = datetime.combine(day, time.fromisoformat(end), ZoneInfo(tz))
+    if (venue, day) in _CLOSED_EXCEPTIONS:
+        is_open = False
+    elif (venue, day.strftime('%m-%d')) in _OPEN_EXCEPTIONS:
+        is_open = True
+    else:
+        try:
+            is_open = bool(calendar.is_session(day))
+        except Exception as exc:
+            raise CalendarError(f'{venue}: exchange calendar has no session for {day}: {exc}') from exc
+    if not is_open:
+        return None
+    tz, regular_end = _HOURS[venue]
+    zone = ZoneInfo(tz)
+    end, shortened = regular_end, False
+    if venue != 'SX5E':
+        try:
+            actual = calendar.session_close(day).tz_convert(zone)
+        except Exception as exc:
+            raise CalendarError(f'{venue}: exchange calendar has no close for {day}: {exc}') from exc
+        if actual.time() < time.fromisoformat(_REGULAR_CLOSE[venue]):
+            shortened = True
+            end = _EARLY_CHECKPOINT.get(venue, actual.strftime('%H:%M'))
+    if not shortened:
+        end = _LATE.get((venue, day), end)
+    close = datetime.combine(day, time.fromisoformat(end), zone)
     return Session(venue, day, close.astimezone(ATHENS), shortened)
+
+
+def international_issue_day(day: date) -> bool:
+    """True when any covered US/Europe/Asia cash venue has a session that weekday."""
+    if type(day) is not date:
+        raise CalendarError('issue day must be a date')
+    if day.weekday() >= 5:
+        for venue in _HOURS:
+            _checked_calendar(venue, day)
+        return False
+    return any(market_session(venue, day) is not None for venue in _HOURS)
 
 
 def select_sessions(issue_date: date, *, as_of: datetime | None = None) -> SessionPlan:
